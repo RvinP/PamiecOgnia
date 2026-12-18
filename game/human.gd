@@ -18,7 +18,7 @@ const PORTRAITS := {4: "res://.ai/portraits/slad.res", 5: "res://.ai/portraits/s
 const RED_HUNTER := "res://.ai/portraits/slad-armed.res"
 
 static var _guard_meshes: Dictionary[Vector2i, ArrayMesh] = {}
-static var _portraits: Dictionary[int, ArrayMesh] = {}
+static var _local_meshes: Dictionary[String, ArrayMesh] = {}
 
 var _rig := Skeleton3D.new()
 var _offset: float
@@ -27,16 +27,17 @@ var _armed := false
 var _warning := 0.0
 var _fall_pose: Array[Quaternion] = []
 
+static func _local_mesh(path: String) -> ArrayMesh:
+	if not _local_meshes.has(path):
+		var mesh := load(path) as ArrayMesh if ResourceLoader.exists(path) else null
+		_local_meshes[path] = mesh if mesh and mesh.get_surface_count() > 0 else null
+	return _local_meshes[path]
+
 func setup(clan: int, variation: int, equipped := true) -> void:
 	_armed = equipped and clan >= 0
-	var fitted := _armed and clan == 4 and ResourceLoader.exists(RED_HUNTER)
+	var fitted := _local_mesh(RED_HUNTER) if _armed and clan == 4 else null
+	var portrait := _local_mesh(PORTRAITS[clan]) if not fitted and PORTRAITS.has(clan) else null
 	var sculpt := HunterMesh.new()
-	var portrait: ArrayMesh
-	if not fitted and PORTRAITS.has(clan):
-		if not _portraits.has(clan):
-			var path: String = PORTRAITS[clan]
-			_portraits[clan] = load(path) if ResourceLoader.exists(path) else null
-		portrait = _portraits[clan]
 	sculpt.elder = clan == 5 and variation % 2 == 0
 	sculpt.has_portrait = portrait != null
 	sculpt.rng.seed = variation * 1291 + clan * 17 + 239
@@ -62,7 +63,7 @@ func setup(clan: int, variation: int, equipped := true) -> void:
 	_rig.reset_bone_poses()
 	var figure := MeshInstance3D.new()
 	if fitted:
-		figure.mesh = load(RED_HUNTER)
+		figure.mesh = fitted
 	elif _armed:
 		var key := Vector2i(clan, variation)
 		if not _guard_meshes.has(key):
