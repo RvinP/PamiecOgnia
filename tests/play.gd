@@ -21,12 +21,15 @@ func key(code: Key) -> void:
 		e.pressed = pressed
 		root.push_input(e)
 
-func swing() -> void:
+func start_swing() -> void:
 	var e := InputEventMouseButton.new()
 	e.button_index = MOUSE_BUTTON_LEFT
 	for pressed in [true, false]:
 		e.pressed = pressed
 		root.push_input(e)
+
+func swing() -> void:
+	start_swing()
 	for i in 7:
 		game._process(0.1)
 
@@ -279,7 +282,7 @@ func chop_tree() -> void:
 
 func shelter() -> void:
 	var m = game.m
-	var work: Vector2 = m.fire.move_toward(m.start, 2.17)
+	var work: Vector2 = m.fire.move_toward(m.start, 1.94)
 	game.traveler = work
 	key(KEY_C)
 	var craft = game.craft
@@ -290,12 +293,13 @@ func shelter() -> void:
 	key(KEY_E)
 	check(craft.wood == 2 and craft.bark == 2, "A dry bundle can only be taken once")
 	walk_to(work)
+	await shot("opal")
 	check(craft.hint().contains("cały opał"), "Warn before spending the last fuel")
 	key(KEY_ESCAPE)
 	key(KEY_C)
 	key(KEY_ESCAPE)
 	check(not craft.wind.stage, "Pause blocks construction")
-	swing()
+	start_swing()
 	key(KEY_C)
 	check(game.attack > 0 and not craft.wind.stage, "Hands busy during a strike")
 	for i in 7:
