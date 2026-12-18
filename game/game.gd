@@ -1,6 +1,7 @@
 extends Node3D
 
 const Timber := preload("res://game/timber.gd")
+const Woodcraft := preload("res://game/woodcraft.gd")
 const Valley := preload("res://game/valley.gd")
 const Landscape := preload("res://game/landscape.gd")
 const Human := preload("res://game/human.gd")
@@ -38,7 +39,8 @@ var transition := 0.0
 var health := 100
 var filled := false
 var supplied := false
-var wood := 0
+var craft: Woodcraft
+var bundle: Vector2
 var burning := false
 var carrying := false
 var saved := false
@@ -120,7 +122,6 @@ func reset_night() -> void:
 	health = 100
 	filled = false
 	supplied = false
-	wood = 0
 	burning = false
 	carrying = false
 	saved = false
@@ -129,6 +130,7 @@ func reset_night() -> void:
 	camp = Camp.new()
 	group.add_child(camp)
 	camp.setup(m)
+	craft = Woodcraft.new(self)
 	sky = Weather.new()
 	group.add_child(sky)
 	sky.setup(m, camera)
@@ -268,6 +270,9 @@ func _input(event: InputEvent) -> void:
 	if key:
 		if key.keycode == KEY_E:
 			interact()
+		elif mode == Mode.WALK and key.keycode in [KEY_C, KEY_R]:
+			craft.work(key.keycode == KEY_R)
+			update_prompt()
 		elif key.keycode == KEY_F and mode == Mode.WALK and near(m.fire):
 			dawn()
 	if mode != Mode.CAPSULE and event is InputEventMouseButton and event.pressed:
@@ -301,7 +306,7 @@ func update_prompt() -> void:
 	if carrying:
 		focus = "save" if near(m.fire) else "drop"
 		prompt = "Przekaż rannego przy ogniu" if focus == "save" else "Odłóż rannego"
-	elif near(m.fire) and wood > 0 and not burning:
+	elif near(m.fire) and craft.wood > 0 and not burning:
 		focus = "stoke"
 		prompt = "Podłóż drewno"
 	elif near(m.fire) and filled:
@@ -313,9 +318,6 @@ func update_prompt() -> void:
 	elif not armed and near(dropped):
 		focus = "retrieve"
 		prompt = "Zabierz włócznię"
-	elif not burning and camp.wood.visible and near(m.branch):
-		focus = "wood"
-		prompt = "Zabierz suche gałęzie"
 	elif not filled and not supplied and near(m.ford):
 		focus = "fill"
 		prompt = "Nabierz wody do bukłaka"
@@ -323,6 +325,12 @@ func update_prompt() -> void:
 		focus = "timber"
 		prompt = "Zbierz drewno z pnia"
 	else:
+		for spot in camp.branches:
+			if near(spot):
+				bundle = spot
+				focus = "wood"
+				prompt = "Zabierz suche gałęzie i korę"
+				return
 		for i in m.camps.size():
 			if camp.dishes[i].visible and traveler.distance_to(camp.food[i]) < 1.45:
 				prompt = "Ukradnij jedzenie  ·  " + m.CLANS[i]
@@ -352,7 +360,7 @@ func interact() -> void:
 			injured.visible = true
 		"stoke":
 			burning = true
-			wood -= 1
+			craft.wood -= 1
 			camp.flame.scale *= 1.22
 			people.help_fire()
 			say("Ten ślad w ochrze… to moja dłoń.")
@@ -361,12 +369,12 @@ func interact() -> void:
 			filled = false
 			say("Wystarczy dla całej szóstki.")
 		"wood":
-			wood += 1
-			camp.wood.visible = false
+			camp.branches[bundle].queue_free()
+			camp.branches.erase(bundle)
+			craft.harvest()
 		"timber":
 			timber.take(traveler)
-			wood += 1
-			say("Masz drewno na opał.")
+			craft.harvest()
 		"fill":
 			filled = true
 			say("Bukłak pełny. Na drugim brzegu widać krew.")
@@ -499,6 +507,8 @@ func _process(delta: float) -> void:
 			hands.visible = false
 		return
 	people.advance(dt, traveler)
+	if mode == Mode.WALK:
+		craft.observe()
 	update_prompt()
 	injured.pose("hurt", time)
 	camp.flicker(time, burning)

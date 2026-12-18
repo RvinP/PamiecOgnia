@@ -109,10 +109,11 @@ func gear(origin: Vector2) -> void:
 			"LPM   Celuj w pień. Gdy upadnie, zbierz drewno.",
 			"E   Napełnij przy brodzie. Zanieś wodę do ognia."][i], pos+Vector2(0,26), 16)
 	draw_line(origin+Vector2(0,272),origin+Vector2(401,272),Color(ASH,0.35),1)
-	for i in 4:
-		var pos := origin + Vector2(0,316+i*32)
-		text(["WASD   /   Shift", "E", "F", "Esc"][i], pos, 16, ASH)
-		text(["Ruch i bieg", "Użyj, podnieś lub odłóż", "Przeczekaj noc przy ogniu", "Pauza"][i],pos+Vector2(153,0),17)
+	for i in 6:
+		var pos := origin + Vector2(0,308+i*28)
+		text(["WASD   /   Shift", "E", "C", "R", "F", "Esc"][i], pos, 16, ASH)
+		text(["Ruch i bieg", "Użyj, podnieś lub odłóż", "Postaw znak lub ustaw osłonę",
+			"Rozbierz i odzyskaj materiały", "Przeczekaj noc przy ogniu", "Pauza"][i],pos+Vector2(153,0),17)
 
 func menu() -> void:
 	draw_texture_rect(shade, Rect2(Vector2.ZERO,size), false)
@@ -172,9 +173,16 @@ func guide() -> void:
 	var q: Vector2 = m.local(here)
 	if game.carrying:
 		task = "Donieś rannego do ognia"
-	elif not game.burning and not game.wood:
-		aim = m.branch
-		task = "Zbierz gałęzie lub zetnij drzewo"
+	elif not game.burning and not game.craft.wood:
+		if game.craft.wind.stage:
+			task = "Odzyskaj opał z osłony przy ogniu"
+		elif not game.camp.branches.is_empty():
+			for spot: Vector2 in game.camp.branches:
+				aim = spot
+				break
+			task = "Zbierz gałęzie lub zetnij drzewo"
+		else:
+			task = "Zetnij drzewo na opał"
 	elif not game.burning:
 		task = "Podtrzymaj ogień"
 	elif game.filled:
@@ -200,6 +208,13 @@ func guide() -> void:
 			aim = m.trail[2]
 		elif q.y < north-0.8:
 			aim = m.trail[4]
+	if aim == m.trail[2] and goal.y > bank and q.y < bank:
+		if game.craft.returning:
+			aim = game.craft.mark.site
+			task = "Wypatruj jasnego kamienia"
+		elif game.craft.knows_ford:
+			aim = m.ford
+			task = "Wróć znaną płycizną"
 	var angle: float = game.direction().angle_to(here.direction_to(aim))
 	var center := Vector2(size.x*0.5, 41)
 	var pointer := Vector2.UP.rotated(angle)
@@ -252,7 +267,7 @@ func _draw() -> void:
 		guide()
 		var remaining := ceili(game.NIGHT-game.time)
 		text("Zmrok   %d:%02d" % [remaining/60,remaining%60],Vector2(40,52),18)
-		text("Woda  %d/6     Drewno  %d" % [6 if game.supplied else 4, game.wood], Vector2(40,size.y-75),16)
+		text("Woda  %d/6     Drewno  %d     Kora  %d" % [6 if game.supplied else 4, game.craft.wood, game.craft.bark], Vector2(40,size.y-75),16)
 		text("Zdrowie  %d" % game.health,Vector2(40,size.y-41),18)
 		var gear := "Bukłak pełny" if game.filled else ""
 		if game.carrying:
@@ -262,9 +277,12 @@ func _draw() -> void:
 		text(gear,Vector2(size.x-261,size.y-44),16,ASH)
 		if game.fade > 0:
 			text(game.words,bottom-Vector2(0,51),21,Color(BONE,minf(game.fade*2,1.0)),true,true)
+		var hint: String = game.craft.hint()
+		if hint:
+			text(hint,bottom+Vector2(0,25),17,BONE,false,true)
 		if game.near(game.m.fire):
 			var action := "F   Przeczekaj noc" if game.supplied and game.burning else "F   Zakończ noc bez zapasów"
-			text(action,bottom+Vector2(0,42),16,ASH,false,true)
+			text(action,bottom+Vector2(0,52),16,ASH,false,true)
 	if game.prompt:
 		text("E    " + game.prompt, bottom, 20, EMBER, false,true)
 	if game.mode == game.Mode.CAPSULE:

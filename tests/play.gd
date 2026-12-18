@@ -67,9 +67,12 @@ func first_contact() -> void:
 	walk_to(m.start.move_toward(m.perch, 2.8))
 	key(KEY_E)
 	key(KEY_F)
+	key(KEY_C)
+	key(KEY_R)
+	check(not game.craft.wind and not game.craft.mark, "No Galilee construction at Aramis")
 	swing()
 	until_action("rise")
-	check(absf(game.lesson.actor.position.y - m.floor_height) < 0.01 and not game.wood, "Climb down before engaging, no axe harvest")
+	check(absf(game.lesson.actor.position.y - m.floor_height) < 0.01 and not game.craft.wood, "Climb down before engaging, no axe harvest")
 	until_action("coil")
 	key(KEY_ESCAPE)
 	var frozen: float = game.lesson.phase
@@ -100,7 +103,7 @@ func first_contact() -> void:
 	for i in 33:
 		game._process(0.1)
 	check(game.mode == game.Mode.WALK and not game.m.aramis and game.m.world_seed == value, "Arrive in same expedition, Galilee")
-	check(game.traveler == game.m.start and game.armed and game.health == 100 and not game.wood, "Clean arrival at open hatch")
+	check(game.traveler == game.m.start and game.armed and game.health == 100 and not game.craft.wood, "Clean arrival at open hatch")
 
 func lose_contact() -> void:
 	open_hatch()
@@ -207,7 +210,7 @@ func chop_tree() -> void:
 	game._process(0.03)
 	await shot("axe")
 	swing()
-	check(game.wood == 0 and not game.land.trees[index].detached and game.timber.has_cuts(), "First hit must not give wood or fell a tree")
+	check(game.craft.wood == 0 and not game.land.trees[index].detached and game.timber.has_cuts(), "First hit must not give wood or fell a tree")
 	for i in 7:
 		if game.land.trees[index].detached:
 			break
@@ -260,15 +263,83 @@ func chop_tree() -> void:
 	await shot("wood")
 	key(KEY_E)
 	key(KEY_E)
-	check(game.wood == 1 and game.timber.logs.is_empty(), "One harvest per felled tree")
-	game.traveler = game.m.fire.move_toward(game.m.start,1.8)
-	key(KEY_E)
-	check(game.burning and not game.wood, "Cut wood feeds fire")
+	check(game.craft.wood == 1 and game.craft.bark == 1 and game.timber.logs.is_empty(), "One harvest per felled tree")
+	await shelter()
 	key(KEY_F)
 	check(game.mode == game.Mode.END and game.outcome.contains("wody"), "No water failure")
+	key(KEY_R)
+	check(game.craft.wind.stage == 2, "Cannot dismantle after night ends")
 	var value: int = game.m.world_seed
 	arrive()
 	check(game.m.world_seed == value and not game.land.trees[index].detached and not game.m.walkable(foot) and not game.timber.has_cuts(), "Retry restores tree, collision and seed")
+	check(game.camp.branches.size() == 2 and not game.craft.bark and not game.craft.wind.stage and not game.craft.read_wind, "Retry restores both branches and resets windbreak")
+	game.traveler = game.craft.mark.site
+	key(KEY_C)
+	check(not game.craft.mark.built and not game.craft.bark and game.words.contains("kory"), "A stone without bark stays on the shore")
+
+func shelter() -> void:
+	var m = game.m
+	var work: Vector2 = m.fire.move_toward(m.start, 2.17)
+	game.traveler = work
+	key(KEY_C)
+	var craft = game.craft
+	check(craft.wood == 1 and not craft.wind.stage, "One log cannot pay for two poles")
+	var spare: Vector2 = game.camp.branches.keys()[0]
+	walk_to(spare)
+	key(KEY_E)
+	key(KEY_E)
+	check(craft.wood == 2 and craft.bark == 2, "A dry bundle can only be taken once")
+	walk_to(work)
+	check(craft.hint().contains("cały opał"), "Warn before spending the last fuel")
+	key(KEY_ESCAPE)
+	key(KEY_C)
+	key(KEY_ESCAPE)
+	check(not craft.wind.stage, "Pause blocks construction")
+	swing()
+	key(KEY_C)
+	check(game.attack > 0 and not craft.wind.stage, "Hands busy during a strike")
+	for i in 7:
+		game._process(0.1)
+	key(KEY_C)
+	check(craft.wind.stage == 1 and not craft.wood and craft.bark == 1, "Windbreak consumes two poles and bark")
+	key(KEY_R)
+	key(KEY_R)
+	check(not craft.wind.stage and craft.wood == 2 and craft.bark == 2, "No material duplication on dismantling")
+	key(KEY_E)
+	check(game.burning and craft.wood == 1, "Recovered wood feeds fire")
+	walk_to(m.branch)
+	key(KEY_E)
+	check(craft.wood == 2 and craft.bark == 3, "Gather branches after lighting the fire")
+	walk_to(work)
+	game.face(m.fire.lerp(craft.wind.center, 0.4))
+	game.pitch = -0.16
+	key(KEY_C)
+	game._process(0.05)
+	await shot("dym")
+	key(KEY_C)
+	key(KEY_C)
+	check(craft.wind.stage == 1, "Rotation is reversible")
+	key(KEY_C)
+	game._process(0.05)
+	check(craft.wind.stage == 2 and not craft.wood and craft.bark == 2 and not craft.read_wind, "Free rotation, no learning by spamming")
+	await shot("oslona")
+	var side: Vector2 = m.fire + m.start.direction_to(m.fire).orthogonal() * 1.65
+	walk_to(side)
+	walk_to(m.fire.move_toward(m.trail[2], 4.5))
+	check(craft.read_wind and game.words.contains("dymu"), "Read the wind on the outbound path")
+	walk_to(side)
+
+func mark_ford() -> void:
+	var craft = game.craft
+	check(not craft.mark.built and not craft.knows_ford and game.m.height_at(craft.mark.center) > 0, "Dry stone, no knowledge on a fresh route")
+	walk_to(craft.mark.site)
+	key(KEY_C)
+	key(KEY_C)
+	check(craft.mark.built and craft.bark == 0 and not craft.knows_ford, "Mark costs one bark, not a lesson yet")
+	key(KEY_R)
+	key(KEY_R)
+	check(not craft.mark.built and craft.bark == 1 and not craft.returning, "Recover bark only once")
+	key(KEY_C)
 
 func journey(value: int, rescue: bool, capture: bool) -> void:
 	game.new_valley(value)
@@ -341,24 +412,34 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 		await shot("arrival")
 	walk_to(m.branch)
 	key(KEY_E)
-	check(game.wood == 1, "Branches near path")
+	check(game.craft.wood == 1, "Branches near path")
 	var hearth: Vector2 = m.fire + m.start.direction_to(m.fire).orthogonal()*1.62
 	walk_to(hearth)
 	game.face(m.fire)
 	game.pitch = -0.38
 	key(KEY_E)
-	check(game.burning and not game.wood, "Light the fire")
+	check(game.burning and not game.craft.wood, "Light the fire")
 	if capture:
 		await shot("fire")
 	walk_to(m.trail[2])
 	game.face(m.ford)
 	if capture:
 		await shot("ford")
+	mark_ford()
+	if not rescue:
+		key(KEY_R)
 	walk_to(m.ford)
+	key(KEY_C)
 	key(KEY_E)
-	check(game.filled, "Water from crossing")
+	check(game.filled and game.craft.mark.built == rescue and not game.craft.knows_ford, "Water from crossing, no construction in the river")
 	if rescue:
 		walk_to(m.trail[4])
+		check(game.craft.returning and not game.craft.knows_ford, "Reach the far bank before reading the mark")
+		if capture:
+			game.face(game.craft.mark.center)
+			game.pitch = -0.09
+			game._process(0.05)
+			await shot("drugi-brzeg")
 		walk_to(m.wound, 1.65)
 		game.pitch = -0.62
 		if capture:
@@ -373,6 +454,15 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 		check(game.carrying and not game.armed, "Can carry hunter again")
 		walk_to(m.trail[4])
 		walk_to(m.ford)
+		game.face(game.craft.mark.center)
+		game.pitch = -0.13
+		game._process(0.05)
+		await shot("znak" if capture else "znak-rozlewisko")
+		walk_to(game.craft.mark.site)
+		key(KEY_R)
+		check(game.craft.mark.built and game.craft.knows_ford and game.carrying, "Use but cannot remove the sign with occupied hands")
+		if capture:
+			await shot("powrot")
 	walk_to(m.trail[2])
 	walk_to(hearth)
 	if rescue:
@@ -428,7 +518,7 @@ func run() -> void:
 	game.wounded(100)
 	check(game.mode == game.Mode.END and game.health == 0, "Death")
 	arrive()
-	check(game.health == 100 and not game.m.aramis and not game.saved and not game.wood, "Clean restart in Galilee after death there")
+	check(game.health == 100 and not game.m.aramis and not game.saved and not game.craft.wood, "Clean restart in Galilee after death there")
 	await chop_tree()
 	game.queue_free()
 	await game.tree_exited

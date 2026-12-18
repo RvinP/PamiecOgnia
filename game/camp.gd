@@ -2,7 +2,7 @@ extends "res://game/props.gd"
 
 var flame: Node3D
 var light: OmniLight3D
-var wood: Node3D
+var branches: Dictionary[Vector2, Node3D] = {}
 var token: Node3D
 var second: Node3D
 var pod := preload("res://game/chronopod.gd").new()
@@ -23,8 +23,11 @@ func setup(map) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = m.world_seed + 128
 	var side := dir.orthogonal()
-	wood = branch(self, m.at(m.branch))
-	wood.rotation.y = yaw
+	var fallen: Vector2 = m.start.lerp(m.fire, 0.32) - side * 1.15
+	for spot: Vector2 in [fallen, m.branch]:
+		var bundle := branch(self, m.at(spot))
+		bundle.rotation.y = yaw
+		branches[spot] = bundle
 	var ashes: Vector3 = m.at(m.fire)
 	flame = hearth(self, ashes, 0.88)
 	light = OmniLight3D.new()
