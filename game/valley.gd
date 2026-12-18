@@ -81,15 +81,26 @@ func on_trail(point: Vector2, margin: float) -> bool:
 	return false
 
 func block(point: Vector2, radius: float) -> void:
+	_change_block(point, radius, true)
+
+func unblock(point: Vector2, radius: float) -> void:
+	_change_block(point, radius, false)
+
+func _change_block(point: Vector2, radius: float, enable: bool) -> void:
 	var r := radius + 0.36
-	var region := Rect2i(Vector2i(((point - Vector2.ONE * r) / 4.0).floor()), Vector2i.ONE)
-	region = region.expand(Vector2i(((point + Vector2.ONE * r) / 4.0).floor()))
-	for x in range(region.position.x, region.end.x):
-		for y in range(region.position.y, region.end.y):
+	var extent := Vector2.ONE * r
+	var low := Vector2i(((point - extent) / 4.0).floor())
+	var high := Vector2i(((point + extent) / 4.0).floor())
+	var obstacle := Vector3(point.x, point.y, r*r)
+	for x in range(low.x, high.x + 1):
+		for y in range(low.y, high.y + 1):
 			var cell := Vector2i(x, y)
-			if not blocks.has(cell):
-				blocks[cell] = []
-			blocks[cell].append(Vector3(point.x, point.y, r * r))
+			if enable:
+				if not blocks.has(cell):
+					blocks[cell] = []
+				blocks[cell].append(obstacle)
+			elif blocks.has(cell):
+				blocks[cell].erase(obstacle)
 
 func walkable(point: Vector2) -> bool:
 	if edge(point) > 0.0 or height_at(point) < -0.48:
