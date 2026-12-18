@@ -203,10 +203,14 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 		await shot("pressure")
 		key(KEY_ESCAPE)
 		var stop: float = game.transition
-		game._process(0.1)
+		var sound: AudioStreamPlayer = game.camp.pod._hatch
+		game._process(5.0)
 		check(paused and game.transition == stop, "Pause freezes hatch")
+		check(sound.stream_paused, "Pressure release continues while paused")
 		key(KEY_ESCAPE)
-		for i in 13:
+		game._process(0.1)
+		check(not sound.stream_paused and is_equal_approx(game.transition, stop + 0.1), "Hatch jumps on resume")
+		for i in 12:
 			game._process(0.1)
 		await shot("opening")
 		check(game.mode == game.Mode.SHIFT and game.traveler == game.m.start, "Still inside while doors slide")

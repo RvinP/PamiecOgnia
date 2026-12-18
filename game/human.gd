@@ -15,6 +15,7 @@ const UPPER_ARM := 31.0
 const FOREARM := 32.0
 const GRIP := Vector3(-1, -6, 0)
 const PORTRAITS := {4: "res://.ai/portraits/slad.res", 5: "res://.ai/portraits/stol.res"}
+const RED_HUNTER := "res://.ai/portraits/slad-armed.res"
 
 static var _guard_meshes: Dictionary[Vector2i, ArrayMesh] = {}
 static var _portraits: Dictionary[int, ArrayMesh] = {}
@@ -27,11 +28,15 @@ var _warning := 0.0
 var _fall_pose: Array[Quaternion] = []
 
 func setup(clan: int, variation: int, equipped := true) -> void:
+	_armed = equipped and clan >= 0
+	var fitted := _armed and clan == 4 and ResourceLoader.exists(RED_HUNTER)
 	var sculpt := HunterMesh.new()
-	if PORTRAITS.has(clan) and not _portraits.has(clan):
-		var path: String = PORTRAITS[clan]
-		_portraits[clan] = load(path) if ResourceLoader.exists(path) else null
-	var portrait: ArrayMesh = _portraits.get(clan)
+	var portrait: ArrayMesh
+	if not fitted and PORTRAITS.has(clan):
+		if not _portraits.has(clan):
+			var path: String = PORTRAITS[clan]
+			_portraits[clan] = load(path) if ResourceLoader.exists(path) else null
+		portrait = _portraits[clan]
 	sculpt.elder = clan == 5 and variation % 2 == 0
 	sculpt.has_portrait = portrait != null
 	sculpt.rng.seed = variation * 1291 + clan * 17 + 239
@@ -49,7 +54,6 @@ func setup(clan: int, variation: int, equipped := true) -> void:
 		var arm := _joint("shoulder%d" % side, CHEST, Vector3(22 * side, 40, 0))
 		_joint("elbow%d" % side, arm, Vector3.DOWN * UPPER_ARM)
 		_joint("wrist%d" % side, arm + 1, Vector3.DOWN * FOREARM)
-	_armed = equipped and clan >= 0
 	if _armed:
 		_joint("knuckles", LEFT_HAND, Vector3(-1.5, -6.5, 0))
 		_joint("middle_digits", KNUCKLES, Vector3(1.81, -2.00, 0))
@@ -57,7 +61,9 @@ func setup(clan: int, variation: int, equipped := true) -> void:
 		_joint("thumb", LEFT_HAND, Vector3(1.05, -2.46, -2.48))
 	_rig.reset_bone_poses()
 	var figure := MeshInstance3D.new()
-	if _armed:
+	if fitted:
+		figure.mesh = load(RED_HUNTER)
+	elif _armed:
 		var key := Vector2i(clan, variation)
 		if not _guard_meshes.has(key):
 			_guard_meshes[key] = sculpt.make(_rig, clan, true)
