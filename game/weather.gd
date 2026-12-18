@@ -15,6 +15,7 @@ var _ford_y: float
 var _last_dusk := -1.0
 var _grain := CanvasLayer.new()
 var _wind := AudioStreamPlayer.new()
+var _hearth := AudioStreamPlayer3D.new()
 var _bird := AudioStreamPlayer3D.new()
 var _steps := AudioStreamPlayer3D.new()
 var _elapsed := 0.0
@@ -43,6 +44,7 @@ func setup(m, camera: Camera3D) -> void:
 	_air.sky.radiance_size = Sky.RADIANCE_SIZE_64
 	_air.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	_air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_air.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	_air.ambient_light_sky_contribution = 0.0
 	_air.fog_enabled = true
 	_air.fog_sky_affect = 0.0
@@ -74,6 +76,7 @@ func set_vhs(enabled: bool) -> void:
 
 func hush(paused: bool) -> void:
 	_wind.stream_paused = paused
+	_hearth.stream_paused = paused
 	_bird.stream_paused = paused
 	_steps.stream_paused = paused
 
@@ -97,8 +100,8 @@ func _lighting(dusk: float) -> void:
 	_sky.set_shader_parameter("sun", sun)
 	_sky.set_shader_parameter("moon", moon)
 	_sun.look_at(-sun)
-	_sun.light_color = Color("ffda9d").lerp(Color("ff9865"), night)
-	_sun.light_energy = 1.48 * (1.0 - smoothstep(0.0, 0.53, dusk))
+	_sun.light_color = Color("ffe6bf").lerp(Color("ff9865"), night)
+	_sun.light_energy = 1.26 * (1.0 - smoothstep(0.0, 0.53, dusk))
 	_sun.visible = dusk < 0.53
 	_sun.shadow_enabled = _sun.visible
 	_moon.look_at(-moon)
@@ -106,10 +109,10 @@ func _lighting(dusk: float) -> void:
 	_moon.light_energy = 0.63 * smoothstep(0.47, 0.96, dusk)
 	_moon.visible = dusk > 0.47
 	_moon.shadow_enabled = dusk >= 0.53
-	_air.ambient_light_color = Color("cedae6").lerp(Color("94abc9"), night)
-	_air.ambient_light_energy = lerpf(0.64, 0.43, night)
-	_air.fog_light_color = Color("c4b8a2").lerp(Color("34475c"), night)
-	_air.fog_density = lerpf(0.014, 0.024, night)
+	_air.ambient_light_color = Color("c1d1d9").lerp(Color("85a4ba"), night)
+	_air.ambient_light_energy = lerpf(0.55, 0.34, night)
+	_air.fog_light_color = Color("b0b6af").lerp(Color("385369"), night)
+	_air.fog_density = lerpf(0.0105, 0.027, night)
 
 func _make_figure() -> void:
 	add_child(_figure)
@@ -223,6 +226,24 @@ func _forest_sound() -> void:
 	_wind.volume_db = -15.0
 	add_child(_wind)
 	_wind.play()
+	var fire := PackedFloat32Array()
+	fire.resize(RATE * 5)
+	var pop := 0.0
+	var rumble := 0.0
+	for i in fire.size():
+		if _rng.randf() < 0.0016:
+			pop = _rng.randf_range(0.17,0.87)
+		var sample := _rng.randf_range(-1,1)
+		rumble += (sample - rumble) * 0.042
+		fire[i] = (rumble*0.84 + sample*(0.024 + pop)) * minf(1.0,mini(i,fire.size()-i)/120.0)
+		pop *= 0.989
+	_hearth.stream = _wav(fire,true)
+	_hearth.position = _map.at(_map.fire,0.5)
+	_hearth.volume_db = -12.0
+	_hearth.unit_size = 2.3
+	_hearth.max_distance = 15.0
+	add_child(_hearth)
+	_hearth.play()
 	var call := PackedFloat32Array()
 	call.resize(RATE * 2)
 	var phase := 0.0

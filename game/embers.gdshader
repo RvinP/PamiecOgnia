@@ -17,11 +17,19 @@ float noise(vec2 p) {
 
 void fragment() {
 	vec2 p = vec2(UV.x - .5, 1. - UV.y);
-	float t = TIME * 3.8;
+	float t = TIME * 2.4;
 	float wind = noise(vec2(p.y*2.7, t*.36));
-	p.x += p.y * (wind - .5) * .55;
-	float n = noise(p * vec2(8.,4.) - vec2(.15*t, t)) + noise(p * 21. - vec2(0,t*2.4))*.42;
-	float fire = 1. - length(vec2(p.x*3.1, p.y*1.52)) + .66 * (n - .88);
-	ALBEDO = mix(vec3(1.,.12,.012), vec3(1.,.88,.43), smoothstep(.18,.92,fire)) * 1.5;
-	ALPHA = smoothstep(.0,.24,fire) * smoothstep(0.,.1,p.y);
+	p.x -= p.y * ((wind - .5) * .31 + .12);
+	vec2 lift = p * vec2(7.5, 3.5) - vec2(.15*t,t);
+	float curl = noise(lift + .7 * noise(lift*2.3));
+	float body = .54*curl + .29*noise(lift*2.57+curl) + .13*noise(lift*5.7) + .04*noise(lift*12.);
+	float d = length(vec2(p.x*3.1,p.y*1.17));
+	float tips = 1.14 - d + (body - .61) * (1.1 + p.y);
+	float stream = .57 + .43 * sin(43.*p.x + 7.*curl - 3.*p.y);
+	float flame = tips - .28 * stream - .14;
+	float lick = smoothstep(.012,.148,flame) * (1. - smoothstep(.71,.99,p.y));
+	vec3 coal = vec3(1.,.165,.019);
+	vec3 gold = mix(coal,vec3(1.,.64,.125),smoothstep(.06,.43,flame));
+	ALBEDO = mix(gold,vec3(1.,.93,.63),smoothstep(.39,.75,flame)) * 1.52;
+	ALPHA = (lick + .17*exp(-3.2*d)) * smoothstep(.01,.12,p.y);
 }

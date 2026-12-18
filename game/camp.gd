@@ -31,21 +31,16 @@ func setup(map) -> void:
 	var ashes: Vector3 = m.at(m.fire)
 	flame = hearth(self, ashes, 0.88)
 	light = OmniLight3D.new()
-	light.light_color = Color("ffa252")
+	light.light_color = Color("ff9c4a")
 	light.omni_range = 10.0
 	light.light_energy = 3.2
 	add_child(light)
-	light.position = ashes + Vector3.UP*0.94
+	light.position = ashes + Vector3.UP*0.72
 	var slab: Vector2 = m.fire - side * 1.7
 	token = pivot(self, m.at(slab), yaw)
-	var face := BoxMesh.new()
-	face.size = Vector3(1.05, 0.93, 0.19)
-	part(token, face, Vector3(0, 0.97, 0), "937356")
-	for i in 9:
-		var rock := stone(token, Vector3(0.06*rng.randf_range(-1,1), i*0.18-0.18, -0.26), Vector3(1.64-i*0.058,0.68,0.75), "6a5747")
-		rock.rotate_y(rng.randf_range(-0.2,0.2))
-	print_hand(token, Vector3(-0.15, 0.95, 0.098), "7d2a19").rotation.z = 0.13
-	second = print_hand(token, Vector3(0.19, 0.91, 0.098), "5c2618")
+	stele(token)
+	print_hand(token, Vector3(-0.152, 1.02, 0.098)).rotation.z = 0.13
+	second = print_hand(token, Vector3(0.18, 0.94, 0.098))
 	second.rotation.z = -0.11
 	second.visible = false
 	fire_screen = token.to_global(Vector3(0, 1.04, 1.25))
@@ -67,7 +62,7 @@ func setup(map) -> void:
 		if i == 4:
 			var post := pivot(self, m.at(c-offset.orthogonal()*1.8), yaw)
 			rod(post, Vector3.DOWN*0.1, Vector3.UP*1.86, 0.17, "ab8964")
-			print_hand(post, Vector3(0,1.3,0.166), "871d10")
+			print_hand(post, Vector3(0,1.3,0.171))
 		for j in range(3+i%3):
 			var stake: Vector3 = m.at(c + offset.orthogonal() * (j*0.66-1.6) + offset*2.35)
 			var end := stake + Vector3(rng.randf_range(-0.34,0.34),rng.randf_range(1.15,2.1),0)
@@ -112,4 +107,4 @@ func capsule() -> void:
 		part(pad, band, Vector3.UP * [0.17, 2.17, 2.38][i], "896f44")
 
 func flicker(t: float, stoked: bool) -> void:
-	light.light_energy = (4.4 if stoked else 1.45)*(1.0+0.084*sin(14*t)+0.05*sin(25*t))
+	light.light_energy = (3.4 if stoked else 1.45)*(1.0+0.084*sin(14*t)+0.05*sin(25*t))

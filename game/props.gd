@@ -1,7 +1,23 @@
 extends Node3D
 
 const Flame := preload("res://game/embers.gdshader")
+const Smoke := preload("res://game/cinders.gdshader")
+const Field := preload("res://game/field.gdshader")
+const Ochre := preload("res://game/ochre.gdshader")
 var pigments := {}
+var surfaces := {}
+
+func weather(item: MeshInstance3D, kind: String, tint: String) -> void:
+	var key := kind + tint
+	if not surfaces.has(key):
+		var mat := ShaderMaterial.new()
+		mat.shader = Field
+		mat.set_shader_parameter("tint", Color(tint))
+		mat.set_shader_parameter("boulder", kind == "rock")
+		mat.set_shader_parameter("timber", kind in ["wood", "coal"])
+		mat.set_shader_parameter("burned", kind == "coal")
+		surfaces[key] = mat
+	item.material_override = surfaces[key]
 
 func surface(tone: String) -> StandardMaterial3D:
 	if not pigments.has(tone):
@@ -49,34 +65,103 @@ func branch(parent: Node3D, p: Vector3) -> Node3D:
 	rod(log, Vector3(-0.88, 0.06, 0), Vector3(0.35, 0.1, 0), 0.083, "906139", 0.65)
 	rod(log, Vector3(0.14, 0.1, 0), Vector3(0.74, 0.43, 0.07), 0.053, "995f39", 0.36)
 	rod(log, Vector3(0.32, 0.1, 0), Vector3(0.92, 0.13, -0.26), 0.05, "855839", 0.5)
-	for i in 3:
-		rod(log, Vector3(i*0.06-0.18, 0.09, 0), Vector3(i*0.06-0.14, 0.09, 0), 0.078, "e6c18a")
+	for twig in log.get_children():
+		weather(twig, "wood", "906a48")
+	for i in 5:
+		rod(log, Vector3(i*0.025-0.18, 0.09, 0), Vector3(i*0.025-0.16, 0.09, 0), 0.079, "bc955f")
 	return log
 
-func print_hand(parent: Node3D, p: Vector3, tone: String) -> Node3D:
-	var palm := pivot(parent, p)
-	stone(palm, Vector3.ZERO, Vector3(0.15, 0.17, 0.016), tone, true)
-	for i in 5:
-		var x := float(i-2)
-		var start := Vector3(x*0.034, 0.05 if i else -0.02, 0)
-		var tip := Vector3(x*0.049, 0.2 - x*x*0.016 if i else 0.07, 0)
-		rod(palm, start, tip, 0.015, tone, 0.54)
-	return palm
+func print_hand(parent: Node3D, p: Vector3) -> Node3D:
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2(0.33, 0.36)
+	var print_mesh := part(parent, mesh, p, "ffffff")
+	print_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ink := ShaderMaterial.new()
+	ink.shader = Ochre
+	print_mesh.material_override = ink
+	return print_mesh
+
+func stele(parent: Node3D) -> void:
+	var front := PackedVector3Array([
+		Vector3(-0.49,-0.23,0.094), Vector3(0.55,-0.23,0.094), Vector3(0.6,0.33,0.094),
+		Vector3(0.47,1.1,0.094), Vector3(0.29,1.42,0.094), Vector3(-0.06,1.51,0.094),
+		Vector3(-0.37,1.32,0.094), Vector3(-0.45,0.89,0.094), Vector3(-0.57,0.61,0.094)
+	])
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in front.size():
+		var a := front[i-1]
+		var b := front[i]
+		var rim_a := a * Vector3(1.3,1.08,-1.7)
+		var rim_b := b * Vector3(1.3,1.08,-1.7)
+		var back_a := a * Vector3(0.81,0.92,-6.2)
+		var back_b := b * Vector3(0.81,0.92,-6.2)
+		mesh.set_smooth_group(-1)
+		for point in [b, a, Vector3(0,0.7,0.094), a, b, rim_b, a, rim_b, rim_a,
+				rim_a, rim_b, back_a, back_a, rim_b, back_b, back_a, back_b, Vector3(0,0.6,-0.76)]:
+			mesh.add_vertex(point)
+	mesh.generate_normals()
+	weather(part(parent, mesh.commit(), Vector3.ZERO, "726354"), "slate", "a19a82")
+
+func plume(parent: Node3D, shader: Shader, size: Vector2, height: float) -> void:
+	var shape := QuadMesh.new()
+	shape.size = size
+	var sheet := part(parent, shape, Vector3.UP * height, "ffffff")
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	sheet.material_override = mat
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func sparks(parent: Node3D) -> void:
+	var ash := CPUParticles3D.new()
+	ash.amount = 49
+	ash.lifetime = 2.45
+	ash.preprocess = 2.45
+	ash.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	ash.emission_sphere_radius = 0.2
+	ash.direction = Vector3.UP
+	ash.spread = 21
+	ash.gravity = Vector3(0.25, 0.19, 0.0)
+	ash.initial_velocity_min = 0.37
+	ash.initial_velocity_max = 1.28
+	ash.scale_amount_min = 0.24
+	ash.scale_amount_max = 1.0
+	ash.scale_amount_curve = Curve.new()
+	ash.scale_amount_curve.add_point(Vector2(0,1))
+	ash.scale_amount_curve.add_point(Vector2(0.55,0.84))
+	ash.scale_amount_curve.add_point(Vector2(1,0))
+	var spark := QuadMesh.new()
+	spark.size = Vector2(0.006,0.015)
+	var light := surface("ffae57")
+	light.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	light.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	spark.material = light
+	ash.mesh = spark
+	ash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ash.position = Vector3.UP * 0.45
+	parent.add_child(ash)
 
 func hearth(parent: Node3D, p: Vector3, scale_factor: float) -> Node3D:
 	var hot := pivot(parent, p)
-	stone(hot, Vector3.ZERO, Vector3(1.46, 0.12, 1.32), "26201d")
-	for i in 11:
-		var off := Vector3(cos(i*0.571), 0, sin(i*0.571))
-		stone(hot, off * 0.69, Vector3(0.42, 0.38, 0.33), "635443" if i % 2 == 0 else "483e37").rotate_y(i)
-		rod(hot, off*0.54, off*0.06 + Vector3.UP*0.4, 0.069, "391d10", 0.75)
-	var tongue := QuadMesh.new()
-	tongue.size = Vector2(1.45, 1.39) * scale_factor
-	var flame := part(hot, tongue, Vector3.UP * 0.69 * scale_factor, "ffffff")
-	var mat := ShaderMaterial.new()
-	mat.shader = Flame
-	flame.material_override = mat
-	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var bed := stone(hot, Vector3.ZERO, Vector3(1.61,0.15,1.59), "201f1d", true)
+	weather(bed, "slate", "241f1d")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(p)
+	for i in 15:
+		var angle := TAU * i / 15.0
+		var off := Vector3(cos(angle), 0, sin(angle))
+		var shape := Vector3(rng.randf_range(0.23,0.43),rng.randf_range(0.18,0.43),rng.randf_range(0.33,0.51))
+		var rock := stone(hot, off * rng.randf_range(0.66,0.78) + Vector3.UP * 0.04, shape, "746a59", true)
+		rock.rotation = Vector3(rng.randf_range(-0.45,0.45),-angle,rng.randf_range(-0.4,0.4))
+		weather(rock, "rock", ["756c60","595553","97846e","665e58"][i%4])
+		var start := off * rng.randf_range(0.37,0.64) + Vector3.UP * 0.1
+		var tip := -off * rng.randf_range(0.03,0.28) + Vector3.UP * rng.randf_range(0.16,0.49)
+		var chunk := rod(hot, start, tip, rng.randf_range(0.037,0.092), "321f16", rng.randf_range(0.62,1.0))
+		weather(chunk, "coal", "493729")
+	plume(hot, Flame, Vector2(1.71,1.59) * scale_factor, 0.75 * scale_factor)
+	if scale_factor > 0.8:
+		plume(hot, Smoke, Vector2(3.2,3.8) * scale_factor, 1.98 * scale_factor)
+		sparks(hot)
 	hot.scale *= scale_factor
 	return hot
 

@@ -37,6 +37,7 @@ func shot(label: String) -> void:
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	check(image.save_png("res://.ai/"+label+".png") == OK, label)
+	await process_frame
 
 func arrive() -> void:
 	key(KEY_ENTER)
@@ -171,7 +172,37 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 	game.home()
 	if capture:
 		await shot("menu")
-	arrive()
+		key(KEY_DOWN)
+		key(KEY_ENTER)
+		check(game.hud.page == game.hud.Page.GEAR and game.mode == game.Mode.MENU, "Field guide opens without starting")
+		await shot("help")
+		key(KEY_ESCAPE)
+		key(KEY_DOWN)
+		key(KEY_ENTER)
+		key(KEY_LEFT)
+		check(is_equal_approx(AudioServer.get_bus_volume_linear(0),0.9), "Change sound level in settings")
+		key(KEY_RIGHT)
+		key(KEY_DOWN)
+		key(KEY_LEFT)
+		key(KEY_DOWN)
+		key(KEY_RIGHT)
+		check(game.sensitivity == 4 and not game.vhs, "Mouse sensitivity and film setting")
+		await shot("settings")
+		key(KEY_ENTER)
+		key(KEY_UP)
+		key(KEY_RIGHT)
+		key(KEY_ESCAPE)
+		key(KEY_UP)
+		key(KEY_UP)
+		key(KEY_ENTER)
+		check(game.mode == game.Mode.CAPSULE and game.vhs and game.sensitivity == 5, "Start from settings and restore framing")
+		await shot("capsule")
+		key(KEY_E)
+		for i in 24:
+			game._process(0.1)
+		check(game.mode == game.Mode.WALK, "Arrival after visiting guide and settings")
+	else:
+		arrive()
 	var m = game.m
 	if capture:
 		await shot("arrival")
@@ -232,6 +263,8 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 
 func run() -> void:
 	shots = OS.get_cmdline_user_args().has("--shots")
+	if shots:
+		DisplayServer.window_set_input_event_callback(Callable())
 	var cases := seeds()
 	game = Game.instantiate()
 	root.add_child(game)
@@ -266,6 +299,9 @@ func run() -> void:
 	await chop_tree()
 	game.queue_free()
 	await game.tree_exited
+	var next_mix := Time.get_ticks_usec() + ceili(AudioServer.get_time_to_next_mix() * 1000000)
+	while Time.get_ticks_usec() <= next_mix:
+		await process_frame
 	await process_frame
 	print("Playthrough failures: ", failures)
 	quit(1 if failures else 0)

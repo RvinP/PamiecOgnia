@@ -16,6 +16,8 @@ enum Mode { MENU, CAPSULE, SHIFT, WALK, SUNRISE, END }
 var mode := Mode.MENU
 var paused := false
 var vhs := true
+var sensitivity := 5
+var volume := 10
 var m: Valley
 var land: Landscape
 var group: Node3D
@@ -152,11 +154,18 @@ func home() -> void:
 	paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hands.visible = false
-	var approach := m.fire.direction_to(m.start)
-	var perch := m.fire + approach*6.8 + approach.orthogonal()*4.6
-	camera.position = m.at(perch, 1.25)
-	camera.look_at(m.at(m.fire + approach.orthogonal()*2.5, 1.23))
+	camera.fov = 54.0
+	sky.advance(0.0, 0.79, traveler)
+	hearth_view()
 	hud.select_first()
+
+func hearth_view() -> void:
+	var approach := m.fire.direction_to(m.start)
+	var side := approach.orthogonal()
+	var perch := m.fire + approach*2.58 + side*(0.54 + sin(time*0.15)*0.13)
+	var target := camp.flame.position + Vector3.UP*0.69
+	camera.position = Vector3(perch.x, target.y+0.07+0.018*cos(time*0.18), perch.y)
+	camera.look_at(target - Vector3(side.x, 0, side.y))
 
 func face(point: Vector2) -> void:
 	yaw = -traveler.direction_to(point).angle() - PI*0.5
@@ -171,6 +180,9 @@ func start(fresh: bool) -> void:
 	elif mode != Mode.MENU:
 		reset_night()
 	mode = Mode.CAPSULE
+	camera.fov = 77.0
+	sky.advance(0.0, 0.0, traveler)
+	camp.flicker(0.0, false)
 	face(m.fire)
 	paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -221,8 +233,7 @@ func _input(event: InputEvent) -> void:
 	if key and (not key.pressed or key.echo):
 		return
 	if key and key.keycode == KEY_V:
-		vhs = not vhs
-		sky.set_vhs(vhs)
+		toggle_vhs()
 		return
 	if key and key.keycode == KEY_ESCAPE and mode != Mode.MENU:
 		if mode == Mode.END:
@@ -237,8 +248,9 @@ func _input(event: InputEvent) -> void:
 	if mode != Mode.CAPSULE and mode != Mode.WALK:
 		return
 	if event is InputEventMouseMotion:
-		yaw -= event.screen_relative.x * 0.0025
-		pitch = clampf(pitch - event.screen_relative.y * 0.0025, -1.32, 1.36)
+		var turn: Vector2 = event.screen_relative * (sensitivity * 0.0005)
+		yaw -= turn.x
+		pitch = clampf(pitch - turn.y, -1.32, 1.36)
 	if key:
 		if key.keycode == KEY_E:
 			interact()
@@ -248,6 +260,10 @@ func _input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT and armed and attack <= 0.0:
 			axe = axe_target() >= 0
 			attack = 0.61
+
+func toggle_vhs() -> void:
+	vhs = not vhs
+	sky.set_vhs(vhs)
 
 func axe_target() -> int:
 	var index := timber.target(traveler, direction(), pitch)
@@ -398,8 +414,9 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.1)
 	if mode == Mode.MENU:
 		time += dt
+		hearth_view()
 		camp.flicker(time, true)
-		sky.advance(dt, 0.07, traveler)
+		sky.advance(dt, 0.79, traveler)
 		return
 	if mode == Mode.CAPSULE:
 		camera.rotation = Vector3(pitch, yaw, 0)
