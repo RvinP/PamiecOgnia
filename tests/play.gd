@@ -121,6 +121,7 @@ func chop_tree() -> void:
 	check(not game.timber.nearby(foot), "Cannot collect falling timber")
 	for i in 30:
 		await physics_frame
+	check(body.basis.y.y > 0.9 and body.basis.y.y < 1.0 and body.has_meta("hinge"), "The tree must lean on its stump before the fall")
 	key(KEY_ESCAPE)
 	var frozen := body.transform
 	var clock: float = game.time
@@ -129,15 +130,22 @@ func chop_tree() -> void:
 	check(game.paused and is_equal_approx(game.time, clock) and body.transform.is_equal_approx(frozen), "Pause must stop gravity and time")
 	key(KEY_ESCAPE)
 	var falling := false
+	var struck := false
+	var danger: Vector2 = foot + game.direction()*3.5
 	for i in 420:
 		await physics_frame
 		if not falling and body.basis.y.y < 0.74:
 			falling = true
 			await shot("fall")
-		if falling and body.linear_velocity.length_squared() < 0.09 and not body.has_meta("hinge"):
+		if game.timber.hit_by_trunk(danger):
+			check(not struck, "One hit per falling trunk")
+			struck = true
+		if falling and body.sleeping:
 			break
+	check(struck, "A person in the path is hit by the falling tree")
 	var point := Vector2(body.position.x, body.position.z)
-	check(falling and absf(body.basis.y.y) < 0.5 and body.position.y >= game.m.height_at(point)-1.0, "Gravity, hinge and ground collision: %s" % body.transform)
+	var gap: float = body.position.y-game.m.height_at(point)
+	check(falling and body.sleeping and absf(body.basis.y.y) < 0.5 and gap > 0.0 and gap < 0.5, "Gravity, hinge and ground collision: %s" % body.transform)
 	check((point-foot).dot(game.direction()) > 0.5, "Fell away from the cutter")
 	game.traveler = point + game.direction().orthogonal()*1.25
 	check(not game.timber.clear_step(game.traveler,point), "Cannot walk through log")
@@ -256,5 +264,8 @@ func run() -> void:
 	arrive()
 	check(game.health == 100 and not game.saved and not game.wood, "Clean restart")
 	await chop_tree()
+	game.queue_free()
+	await game.tree_exited
+	await process_frame
 	print("Playthrough failures: ", failures)
 	quit(1 if failures else 0)

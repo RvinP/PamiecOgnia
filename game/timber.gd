@@ -111,7 +111,8 @@ func chop(player: Vector2, index: int) -> String:
 	hinge.node_a = hinge.get_path_to(trunk)
 	trunk.set_meta("hinge", hinge)
 	var direction := player.direction_to(p)
-	trunk.apply_impulse(Vector3(direction.x,0,direction.y)*trunk.mass*0.78, Vector3.UP*0.45*length)
+	trunk.linear_velocity = Vector3(direction.x,0,direction.y)*0.78
+	trunk.angular_velocity = Vector3.UP.cross(trunk.linear_velocity)/(trunk.position.y-hinge.position.y)
 	return "Pień pęka. Odsuń się."
 
 func add_obstacles(center: Vector2, reach: float) -> void:
