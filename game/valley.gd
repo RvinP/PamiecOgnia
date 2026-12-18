@@ -10,6 +10,7 @@ var stretch: Vector2
 var ford_x: float
 var phase: float
 var start: Vector2
+var floor_height: float
 var fire: Vector2
 var ford: Vector2
 var wound: Vector2
@@ -38,6 +39,16 @@ func _init(value: int) -> void:
 		project(Vector2(side * 33, 17)), project(Vector2(-side * 29, -23)),
 		project(Vector2(-side * 28, 24)), project(Vector2(side * 29, -19))]
 	trail = [start, fire, project(Vector2(ford_x, 14)), ford, project(Vector2(ford_x, -14)), wound]
+	floor_height = terrain_height(start)
+	var forward := start.direction_to(fire)
+	var right := forward.orthogonal()
+	for sign_x: int in [-1, 1]:
+		var wall := start + right * 1.29 * sign_x
+		block(wall + forward * 1.03, 0.5)
+		block(wall, 0.43)
+		block(wall - forward * 0.8, 0.43)
+	for offset in [-0.74, 0.0, 0.74]:
+		block(start - forward * 1.14 + right * offset, 0.29)
 
 func project(point: Vector2) -> Vector2:
 	return (point * stretch).rotated(angle)
@@ -60,6 +71,13 @@ func edge(point: Vector2) -> float:
 	return q.length() - 61.0 - 4.0 * sin((3 + shape) * a + phase) - 3.0 * cos(7 * a + phase)
 
 func height_at(point: Vector2) -> float:
+	var distance := point.distance_squared_to(start)
+	if distance < 5.76:
+		return floor_height
+	var height := terrain_height(point)
+	return lerpf(floor_height, height, smoothstep(5.76, 25.0, distance)) if distance < 25.0 else height
+
+func terrain_height(point: Vector2) -> float:
 	var q := local(point)
 	var bank := absf(q.y - river(q.x)) - width(q.x)
 	var channel := maxf(-2.2, bank * 0.51)

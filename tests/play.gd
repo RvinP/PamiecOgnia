@@ -43,7 +43,9 @@ func arrive() -> void:
 	key(KEY_ENTER)
 	check(game.mode == game.Mode.CAPSULE, "Start from menu")
 	key(KEY_E)
-	for i in 24:
+	for i in 50:
+		if game.mode == game.Mode.WALK:
+			break
 		game._process(0.1)
 	check(game.mode == game.Mode.WALK, "Time jump to valley")
 
@@ -198,9 +200,24 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 		check(game.mode == game.Mode.CAPSULE and game.vhs and game.sensitivity == 5, "Start from settings and restore framing")
 		await shot("capsule")
 		key(KEY_E)
-		for i in 24:
+		for i in 22:
+			game._process(0.1)
+		await shot("pressure")
+		key(KEY_ESCAPE)
+		var stop: float = game.transition
+		game._process(0.1)
+		check(paused and game.transition == stop, "Pause freezes hatch")
+		key(KEY_ESCAPE)
+		for i in 13:
+			game._process(0.1)
+		await shot("opening")
+		check(game.mode == game.Mode.SHIFT and game.traveler == game.m.start, "Still inside while doors slide")
+		for i in 12:
 			game._process(0.1)
 		check(game.mode == game.Mode.WALK, "Arrival after visiting guide and settings")
+		var forward: Vector2 = game.m.start.direction_to(game.m.fire)
+		check(game.direction().dot(forward) > 0.999, "Hatch faces camp")
+		check(not game.m.walkable(game.m.start - forward) and not game.m.walkable(game.m.start + forward.orthogonal()), "Pod back and sides are solid")
 	else:
 		arrive()
 	var m = game.m

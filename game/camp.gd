@@ -5,8 +5,7 @@ var light: OmniLight3D
 var wood: Node3D
 var token: Node3D
 var second: Node3D
-var clock: Node3D
-var pad: Node3D
+var pod := preload("res://game/chronopod.gd").new()
 var dishes: Array[Node3D] = []
 var food: Array[Vector2] = []
 var fire_screen: Vector3
@@ -19,13 +18,9 @@ func setup(map) -> void:
 	var dir: Vector2 = m.start.direction_to(m.fire)
 	var side := dir.orthogonal()
 	var yaw := -dir.angle() - PI*0.5
-	pad = pivot(self, m.at(m.start), yaw)
-	capsule()
-	clock = pivot(pad, Vector3.ZERO)
-	for i in 12:
-		var a := TAU*i/12.0
-		var rim := Vector3(cos(a),0,sin(a))
-		rod(clock, rim*1.17, rim*1.19 + Vector3.UP * 0.095, 0.095, "d7c48a")
+	pod.position = m.at(m.start)
+	pod.rotation.y = yaw
+	add_child(pod)
 	wood = branch(self, m.at(m.branch))
 	wood.rotation.y = yaw
 	var ashes: Vector3 = m.at(m.fire)
@@ -80,31 +75,6 @@ func setup(map) -> void:
 			var p := from.move_toward(to, j*1.7) + across*(0.14 if j%2 else -0.14)
 			if m.height_at(p) > 0:
 				stone(self, m.at(p, 0.018), Vector3(0.22,0.065,0.38), "651f12").rotation.y = -across.angle()
-
-func capsule() -> void:
-	var trim := surface("709b98")
-	trim.emission_enabled = true
-	trim.emission = Color("6fc2be")
-	trim.emission_energy_multiplier = 1.8
-	rod(pad, Vector3.DOWN * 0.16, Vector3.UP*0.08, 1.28, "41392e")
-	rod(pad, Vector3.UP*0.08, Vector3.UP*0.1, 1.06, "282e2b")
-	for i in 7:
-		var t := i * 0.66 - 1.98
-		var axis := Vector3(sin(t), 0, cos(t))
-		var bottom := axis * 1.18
-		var top := bottom + Vector3.UP*2.27
-		rod(pad, bottom, top, 0.12, "68533d")
-		rod(pad, top, top*Vector3(0.12,1,0.12) + Vector3.UP*0.53, 0.073, "8b7250")
-		rod(pad, bottom * 0.9 + Vector3.UP*0.49, top - axis*0.12, 0.024, "709b98")
-		for h in [0.26, 1.88, 2.26]:
-			rod(pad, bottom + Vector3.UP*h, bottom + Vector3.UP*(h+0.12), 0.168, "382d21")
-	for i in 3:
-		var band := TorusMesh.new()
-		band.inner_radius = 1.21
-		band.outer_radius = 1.35
-		band.rings = 24
-		band.ring_segments = 6
-		part(pad, band, Vector3.UP * [0.17, 2.17, 2.38][i], "896f44")
 
 func flicker(t: float, stoked: bool) -> void:
 	light.light_energy = (3.4 if stoked else 1.45)*(1.0+0.084*sin(14*t)+0.05*sin(25*t))

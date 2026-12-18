@@ -216,12 +216,21 @@ func _draw() -> void:
 		return
 	var center := size*0.5
 	var bottom := Vector2(center.x,size.y-94)
-	if game.mode in [game.Mode.SHIFT,game.Mode.SUNRISE]:
+	if game.mode == game.Mode.SHIFT:
+		var blink := smoothstep(0.0,0.5,game.transition) * (1.0-smoothstep(0.56,1.34,game.transition))
+		draw_rect(Rect2(Vector2.ZERO,size),Color(0.029,0.025,0.018,blink))
+		var caption := smoothstep(0.3,0.6,game.transition) * (1.0-smoothstep(2.15,2.95,game.transition))
+		text("45 000 lat wcześniej",bottom,27,Color(BONE,caption),true,true)
+		return
+	if game.mode == game.Mode.SUNRISE:
 		var opacity := clampf(1.34-absf(game.transition-1.19)*1.25, 0.0, 1.0)
 		draw_rect(Rect2(Vector2.ZERO,size),Color(0.029,0.025,0.018,opacity))
-		text("45 000 lat wcześniej" if game.mode == game.Mode.SHIFT else "45 000 lat później",center,36,Color(BONE,opacity),true,true)
+		text("45 000 lat później",center,36,Color(BONE,opacity),true,true)
 		return
 	if game.mode == game.Mode.CAPSULE:
+		draw_set_transform(Vector2(0, size.y), -PI * 0.5)
+		draw_texture_rect(shade, Rect2(0, 0, 410, size.x), false)
+		draw_set_transform(Vector2.ZERO)
 		text("Kapsuła czasu",bottom-Vector2(0,54), 39, BONE,true,true)
 	else:
 		if game.pain > 0:

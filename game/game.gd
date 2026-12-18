@@ -180,7 +180,7 @@ func start(fresh: bool) -> void:
 	elif mode != Mode.MENU:
 		reset_night()
 	mode = Mode.CAPSULE
-	camera.fov = 77.0
+	camera.fov = 63.0
 	sky.advance(0.0, 0.0, traveler)
 	camp.flicker(0.0, false)
 	face(m.fire)
@@ -320,6 +320,7 @@ func interact() -> void:
 	if mode == Mode.CAPSULE:
 		mode = Mode.SHIFT
 		transition = 0.0
+		camp.pod.wake()
 		return
 	update_prompt()
 	match focus:
@@ -424,14 +425,21 @@ func _process(delta: float) -> void:
 	if mode == Mode.SHIFT or mode == Mode.SUNRISE:
 		transition += dt
 		if mode == Mode.SHIFT:
-			camp.clock.rotation.y += dt * (1.0 + transition*9.0)
-			camera.fov = 77.0 + 29.0 * sin(minf(transition/2.2, 1.0)*PI)
-			if transition >= 2.2:
+			camp.pod.advance(transition)
+			var sit := smoothstep(0.55, 3.8, transition)
+			var blink := smoothstep(0.0, 0.55, transition)
+			camera.position.y = camp.pod.position.y + lerpf(1.62, 1.05, blink * (1.0 - sit))
+			camera.rotation = Vector3(lerpf(pitch, -0.49 * (1.0 - sit) + 0.06 * sin(sit * PI), blink),
+					lerp_angle(yaw, camp.pod.rotation.y, blink), -0.11 * blink * (1.0 - sit))
+			camera.fov = 63.0 + 14.0 * sit
+			if transition >= camp.pod.OPEN:
 				mode = Mode.WALK
 				time = 0.0
 				transition = 0.0
 				hands.visible = true
 				face(m.fire)
+				pitch = 0.0
+				camera.rotation.x = pitch
 				say("Nie znam tych ludzi. Oni już mnie widzą.")
 		elif transition >= 1.24:
 			camp.second.visible = saved
