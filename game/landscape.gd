@@ -12,6 +12,7 @@ var _m
 var _rng := RandomNumberGenerator.new()
 var _noise := FastNoiseLite.new()
 var _grain: ImageTexture
+var _contact := PackedByteArray()
 var _clearings: Array[Vector2] = []
 var _batches := {}
 
@@ -30,12 +31,18 @@ func setup(m) -> void:
 	var grain := Image.create_from_data(128, 128, false, Image.FORMAT_RGB8, pixels)
 	grain.generate_mipmaps()
 	_grain = ImageTexture.create_from_image(grain)
-	_surface(false)
+	_contact.resize(1024 * 1024)
+	var ground := _surface(false)
 	_surface(true)
 	_woodland()
 	_stones()
 	_meadow()
 	_flush(52.0)
+	var contact := Image.create_from_data(1024, 1024, false, Image.FORMAT_R8, _contact)
+	_contact.clear()
+	contact.generate_mipmaps()
+	ground.set_shader_parameter("contact", ImageTexture.create_from_image(contact))
+	ground.set_shader_parameter("litter", _litter())
 
 func _material(shader: Shader) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
@@ -75,7 +82,7 @@ func _axis(water: bool) -> PackedFloat32Array:
 	full.append_array(values)
 	return full
 
-func _surface(water: bool) -> void:
+func _surface(water: bool) -> ShaderMaterial:
 	var xs := _axis(water)
 	var rows := PackedFloat32Array([0.0, 0.24, 0.48, 0.68, 0.82, 0.92, 0.975, 0.99997])
 	if not water:
@@ -142,12 +149,26 @@ func _surface(water: bool) -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
-	node.material_override = _material(WATER if water else GROUND)
+	var material := _material(WATER if water else GROUND)
+	node.material_override = material
 	if water:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
+	return material
 
-func _place(mesh: Mesh, point: Vector3, size: Vector3, tile := 42.0) -> void:
+func _shade(p: Vector2, radius: float) -> void:
+	var center := p * 5.0 + Vector2(511.5, 511.5)
+	var r := radius * 5.0
+	var inv := 1.0 / (r * r)
+	for y in range(maxi(0, ceili(center.y - r)), mini(1024, floori(center.y + r) + 1)):
+		var dy := y - center.y
+		for x in range(maxi(0, ceili(center.x - r)), mini(1024, floori(center.x + r) + 1)):
+			var dx := x - center.x
+			var weight := maxf(0.0, 1.0 - (dx * dx + dy * dy) * inv)
+			var k := y * 1024 + x
+			_contact[k] = maxi(_contact[k], int(weight * weight * 255.0))
+
+func _place(mesh: Mesh, point: Vector3, size: Vector3, tile := 42.0, shade_radius := 1.0) -> void:
 	var key := Vector2i((Vector2(point.x, point.z) / tile).floor())
 	if not _batches.has(mesh):
 		_batches[mesh] = {}
@@ -156,6 +177,7 @@ func _place(mesh: Mesh, point: Vector3, size: Vector3, tile := 42.0) -> void:
 		cells[key] = []
 	var basis := Basis(UP, _rng.randf() * TAU).scaled_local(size)
 	cells[key].append(Transform3D(basis, point))
+	_shade(Vector2(point.x, point.z), size.x * shade_radius)
 
 func detach_tree(index: int) -> Node3D:
 	var tree := trees[index]
@@ -208,44 +230,88 @@ func _start(material: Material) -> SurfaceTool:
 	st.set_material(material)
 	return st
 
-func _stroke(img: Image, a: Vector2, b: Vector2, width: int, value: float) -> void:
+func _stroke(img: Image, a: Vector2, b: Vector2, width: int, shade: Color) -> void:
 	var length := ceili(a.distance_to(b))
-	var shade := Color(value, value, value)
+	var limit := img.get_width() - width
 	for i in length:
 		var p := Vector2i(a.lerp(b, float(i) / length))
-		if p.x >= width and p.x < 256 - width and p.y >= width and p.y < 256 - width:
-			img.fill_rect(Rect2i(p - Vector2i.ONE * width, Vector2i.ONE * (width * 2 + 1)), shade)
+		if p.x >= width and p.x < limit and p.y >= width and p.y < limit:
+			if width == 0:
+				img.set_pixelv(p, shade)
+			else:
+				img.fill_rect(Rect2i(p - Vector2i.ONE * width, Vector2i.ONE * (width * 2 + 1)), shade)
+
+func _leaf(img: Image, base: Vector2, axis: Vector2, radius: float, shade: float) -> void:
+	var along := axis / axis.length_squared()
+	var across := axis.orthogonal().normalized()
+	var tip := base + axis
+	var lo := Vector2i((base.min(tip) - Vector2.ONE * radius).max(Vector2.ZERO))
+	var hi := Vector2i((base.max(tip) + Vector2.ONE * radius).min(Vector2(img.get_size())))
+	for y in range(lo.y, hi.y):
+		for x in range(lo.x, hi.x):
+			var p := Vector2(x, y) - base
+			var t := p.dot(along)
+			var s := p.dot(across)
+			var width := radius * minf(1.0, minf(t * 3.8, (1.0 - t) * 1.55))
+			if absf(s) < width:
+				var light := 1.18 if absf(s) < 0.48 else (0.78 if s < 0.0 else 1.0)
+				img.set_pixel(x, y, Color(shade * light, 0.0, 0.0))
+
+func _litter() -> ImageTexture:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _m.world_seed ^ 0x64756666
+	var img := Image.create(512, 512, false, Image.FORMAT_RGBA8)
+	for i in 1240:
+		var a := Vector2(rng.randf() * 512, rng.randf() * 512)
+		var dir := Vector2.RIGHT.rotated(rng.randf() * TAU)
+		var shade := rng.randf_range(0.31, 0.94)
+		if i < 290:
+			var r := rng.randf_range(1.5, 4.4)
+			_leaf(img, a, dir * r * 3.2, r, shade)
+		else:
+			var b := a + dir * rng.randf_range(6.0, 19.0)
+			_stroke(img, a, b, 0, Color(shade, 1.0, 0.0))
+			if i % 13 == 0:
+				_stroke(img, b, b + dir.rotated(0.35) * 12.0, 0, Color(shade, 1.0, 0.0))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 func _spray(birch: bool) -> ShaderMaterial:
 	var img := Image.create(256, 256, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.6, 0.6, 0.6, 0.0))
-	_stroke(img, Vector2(128, 254), Vector2(128, 13), 1, 0.22)
+	img.fill(Color(0.6, 0.0, 0.0, 0.0))
+	var stem := Color(0.3, 1.0, 0.0)
+	_stroke(img, Vector2(128, 254), Vector2(128, 90), 1, stem)
+	_stroke(img, Vector2(128, 90), Vector2(128, 13), 0, stem)
 	for i in 32:
 		var t := i / 32.0
-		var a := Vector2(128.0, 241.0 - 213.0 * t)
+		var a := Vector2(128.0, 231.0 - 203.0 * t)
 		var side := 1.0 if i % 2 else -1.0
-		var spread := (1.0 - 0.69 * t * t) * _rng.randf_range(70, 107)
+		var spread := (1.0 - 0.77 * t * t) * _rng.randf_range(59, 106)
 		var b := a + Vector2(side * spread, -minf(a.y - 17.0, _rng.randf_range(30, 78)))
-		_stroke(img, a, b, 1, 0.33)
+		_stroke(img, a, b, 0, stem)
+		var forward := (b - a).normalized()
 		for j in 17:
-			var bud := a.lerp(b, j / 16.0)
-			var direction := (b - a).normalized().rotated(_rng.randf_range(-1.28, 1.28))
-			var shade := _rng.randf_range(0.34, 0.9)
+			var bud := a.lerp(b, 0.18 + j * 0.051)
+			var direction := forward.rotated(_rng.randf_range(-1.28, 1.28))
+			var shade := _rng.randf_range(0.33, 0.98)
 			if birch:
 				var tip := bud + direction * _rng.randf_range(12, 27)
-				_stroke(img, bud, tip, 0, 0.3)
-				_stroke(img, tip - direction * 7.0, tip, _rng.randi_range(2, 4), shade)
+				var radius := _rng.randi_range(2, 4)
+				var base := tip - direction * radius * 3.5
+				_stroke(img, bud, base, 0, stem)
+				_leaf(img, base, tip - base, radius, shade)
 			else:
-				var tip := bud + direction * _rng.randf_range(9, 24)
-				_stroke(img, bud, tip, 1, shade)
-				_stroke(img, tip, tip + direction * 6.0, 0, shade)
+				var tip := bud + direction * _rng.randf_range(8, 21)
+				_stroke(img, bud, tip, 0, Color(shade, 0.0, 0.0))
+				_stroke(img, bud, tip + direction.orthogonal() * 3.0, 0, Color(shade * 0.8, 0.0, 0.0))
 	img.generate_mipmaps()
 	var material := _material(LEAF)
 	material.set_shader_parameter("spray", ImageTexture.create_from_image(img))
 	return material
 
 func _stick(st: SurfaceTool, a: Vector3, b: Vector3, radius: float, end: float, sides := 5) -> void:
-	var axis := (b - a).normalized()
+	var axis := UP if sides == 10 else (b - a).normalized()
+	st.set_color(Color(smoothstep(0.018, 0.085, radius), 0.0, 0.0))
 	var u := axis.cross(Vector3.FORWARD if absf(axis.z) < 0.9 else UP).normalized()
 	var prev := u
 	for i in range(1, sides + 1):
@@ -262,20 +328,24 @@ func _stick(st: SurfaceTool, a: Vector3, b: Vector3, radius: float, end: float, 
 		prev = next
 
 func _frond(st: SurfaceTool, base: Vector3, tip: Vector3, width: Vector3, tint: Color) -> void:
-	var n := (UP + (tip - base).normalized() * 0.56).normalized()
-	st.set_normal(n)
-	st.set_color(tint.darkened(0.25))
+	var n := UP + (tip - base).normalized() * 0.65
+	var edge := width.normalized() * 0.42
+	var root := tint.darkened(0.39)
+	st.set_normal((n - edge).normalized())
+	st.set_color(root)
 	st.set_uv(Vector2(0, 1))
 	st.add_vertex(base - width)
 	st.set_color(tint)
 	st.set_uv(Vector2(0, 0))
-	st.add_vertex(tip - width)
+	st.add_vertex(tip - width * 0.8)
+	st.set_normal((n + edge).normalized())
 	st.set_uv(Vector2(1, 0))
-	st.add_vertex(tip + width)
-	st.add_vertex(tip + width)
-	st.set_color(tint.darkened(0.25))
+	st.add_vertex(tip + width * 0.8)
+	st.add_vertex(tip + width * 0.8)
+	st.set_color(root)
 	st.set_uv(Vector2(1, 1))
 	st.add_vertex(base + width)
+	st.set_normal((n - edge).normalized())
 	st.set_uv(Vector2(0, 1))
 	st.add_vertex(base - width)
 
@@ -283,7 +353,7 @@ func _tree(wood: Material, leaves: Material, height: float, radius: float, birch
 	var trunk := _start(wood)
 	var crown := _start(leaves)
 	var lean := Vector3.RIGHT * height * _rng.randf_range(0.027, 0.102)
-	var tint := Color("777334") if birch else Color("354932")
+	var tint := Color("525d32") if birch else Color("304232")
 	var foot := -UP * 0.56
 	var r := radius * 1.31
 	for i in 8:
@@ -311,15 +381,15 @@ func _tree(wood: Material, leaves: Material, height: float, radius: float, birch
 			_stick(trunk, a, elbow, span * 0.025, span * 0.016)
 			_stick(trunk, elbow, b, span * 0.016, 0.009, 4)
 			var side := dir.cross(UP)
-			var color := tint.lerp(Color("a69743") if birch else Color("6b753f"), _rng.randf_range(0.0, 0.66))
+			var color := tint.lerp(Color("ad9145") if birch else Color("727544"), _rng.randf_range(0.0, 0.74))
 			var length := span * 0.51 + 0.32
-			_frond(crown, a, b, side * length * 0.53, color)
+			_frond(crown, a.lerp(elbow, 0.56), b, side * length * 0.45, color)
 			for k in 6:
-				var origin := a.lerp(b, 0.19 + k * 0.146)
+				var origin := a.lerp(elbow, 0.53 + k * 0.38) if k < 2 else elbow.lerp(b, 0.16 + (k - 2) * 0.26)
 				var spread := side * (0.65 if k % 2 else -0.65) + dir * 0.57
-				var tip := origin + (spread - UP * _rng.randf_range(0.09, 0.69)) * length
-				var wide := spread.cross(UP).normalized().rotated(spread.normalized(), _rng.randf_range(-1.1, 1.1))
-				_frond(crown, origin, tip, wide * length * 0.42, color)
+				var sprig := spread - UP * _rng.randf_range(0.06, 0.74 if birch else 0.53)
+				var wide := spread.cross(UP).normalized().rotated(sprig.normalized(), _rng.randf_range(-1.1, 1.1))
+				_frond(crown, origin, origin + sprig * length, wide * length * (0.39 - 0.017 * k), color)
 		foot = top
 		r = narrow
 	trunk.index()
@@ -333,8 +403,9 @@ func _shrub(leaves: Material) -> Mesh:
 	for i in 21:
 		var dir := Vector3.RIGHT.rotated(UP, i * 2.4)
 		var tip := dir * _rng.randf_range(0.32, 0.87) + UP * _rng.randf_range(0.38, 1.29)
-		var tint := Color("59602d").lerp(Color("949041"), _rng.randf())
-		_frond(st, -UP * 0.1, tip, dir.cross(UP) * 0.4, tint)
+		var tint := Color("425130").lerp(Color("988344"), _rng.randf())
+		var width := dir.cross(UP).rotated(tip.normalized(), sin(i * 5.1) * 0.94)
+		_frond(st, dir * 0.12 - UP * 0.1, tip, width * (0.21 + tip.y * 0.11), tint)
 	st.index()
 	return st.commit()
 
@@ -433,31 +504,41 @@ func _tuft(material: Material, tint: Color) -> Mesh:
 	var st := _start(material)
 	for i in 11:
 		var dir := Vector3.RIGHT.rotated(UP, i * 2.4)
-		var foot := dir * _rng.randf_range(0.02, 0.22) - UP * 0.044
-		var height := _rng.randf_range(0.24, 0.58)
-		var mid := foot + UP * height * 0.6 + dir * height * 0.15
-		var tip := foot + UP * height + dir * height * _rng.randf_range(0.36, 0.85)
-		var side := dir.cross(UP) * _rng.randf_range(0.009, 0.023)
-		st.set_normal((UP + dir * 0.63).normalized())
-		st.set_color(tint.darkened(0.62))
-		st.set_uv(Vector2.DOWN)
-		st.add_vertex(foot - side)
-		st.add_vertex(foot + side)
-		st.set_color(tint)
-		st.set_uv(Vector2(0.0, 0.48))
-		st.add_vertex(mid + side)
-		st.add_vertex(mid + side)
-		st.add_vertex(mid - side)
-		st.set_color(tint.darkened(0.62))
-		st.set_uv(Vector2.DOWN)
-		st.add_vertex(foot - side)
-		st.set_color(tint)
-		st.set_uv(Vector2(0.0, 0.48))
-		st.add_vertex(mid - side)
-		st.add_vertex(mid + side)
-		st.set_color(tint.lightened(0.14))
-		st.set_uv(Vector2.ZERO)
-		st.add_vertex(tip)
+		var foot := dir * _rng.randf_range(0.02, 0.18) - UP * 0.044
+		var height := _rng.randf_range(0.21, 0.55)
+		var bend := _rng.randf_range(0.29, 1.04)
+		var width := _rng.randf_range(0.006, 0.015)
+		var side := dir.cross(UP)
+		var color := tint.lerp(Color("ad925a"), 0.35 * bend)
+		var segments := 1 + i % 3
+		var left := foot - side * width
+		var right := foot + side * width
+		var root := color.darkened(0.68)
+		st.set_normal((UP + dir * 0.78).normalized())
+		for j in segments:
+			var t := (j + 1.0) / segments
+			var p := foot + height * t * (UP * (1.45 - t * bend * 0.71) + dir * bend * t)
+			var edge := side.rotated(UP, sin(i * 3.7) * t) * width * (1.0 - t * t)
+			var hue := color.lightened(0.095 * t)
+			var v := 1.0 - float(j) / segments
+			st.set_color(root)
+			st.set_uv(Vector2(0, v))
+			st.add_vertex(left)
+			st.set_uv(Vector2(1, v))
+			st.add_vertex(right)
+			st.set_color(hue)
+			st.set_uv(Vector2(1, 1.0 - t))
+			st.add_vertex(p + edge)
+			if j + 1 < segments:
+				st.add_vertex(p + edge)
+				st.set_uv(Vector2(0, 1.0 - t))
+				st.add_vertex(p - edge)
+				st.set_color(root)
+				st.set_uv(Vector2(0, v))
+				st.add_vertex(left)
+			left = p - edge
+			right = p + edge
+			root = hue
 	st.index()
 	return st.commit()
 
@@ -465,8 +546,8 @@ func _meadow() -> void:
 	var grass := _material(LEAF)
 	grass.set_shader_parameter("blades", true)
 	grass.set_shader_parameter("breeze", 0.031)
-	var green := _tuft(grass, Color("727835"))
-	var straw := _tuft(grass, Color("988346"))
+	var green := _tuft(grass, Color("58642f"))
+	var straw := _tuft(grass, Color("8a733e"))
 	for i in 57000:
 		var q := Vector2(_rng.randf_range(-66, 66), _rng.randf_range(-66, 66))
 		if q.length_squared() > 66 * 66:
@@ -484,4 +565,4 @@ func _meadow() -> void:
 		var size := _rng.randf_range(0.48, 1.12) * (1.0 + density * 0.67)
 		var height := size * (1.52 if bank < 1.25 else 1.0 - 0.48 * cover)
 		var dry := _noise.get_noise_2dv(p * 1.56) + _rng.randf() * 0.45 > 0.37 + cover * 0.22
-		_place(straw if dry else green, _m.at(p), Vector3(size, height, size), 15.0)
+		_place(straw if dry else green, _m.at(p), Vector3(size, height, size), 15.0, 0.39)
