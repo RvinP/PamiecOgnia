@@ -134,7 +134,7 @@ func reset_night() -> void:
 	victim = m.wound
 	injured = Human.new()
 	group.add_child(injured)
-	injured.setup(0, 3)
+	injured.setup(0, 3, false)
 	injured.position = m.at(victim, 0.07)
 	injured.pose("hurt", 0.0)
 	spear = camp.pivot(group, Vector3.ZERO)
