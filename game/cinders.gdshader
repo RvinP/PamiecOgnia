@@ -50,11 +50,11 @@ void fragment() {
 	float billow = 1. - smoothstep(.02,.117 + .26*h, abs(p.x + .21 * (v-.5)));
 	float mist = smoothstep(.35,.76,v) * plume * billow;
 	if (bent) {
-		float trail = 1. - smoothstep(.46, 1., h);
-		mist = (0.32 + 1.24 * smoothstep(.26, .79, v)) * billow * smoothstep(.035, .21, h) * trail;
+		float trail = 1. - smoothstep(.57, 1., h);
+		mist = (.68 + 1.1 * smoothstep(.28, .75, v)) * billow * smoothstep(.035, .21, h) * trail;
 	}
 	float flare = exp(-12.0 * length(vec2(p.x*1.52, h-.109)));
-	vec3 ash = bent ? mix(vec3(.38,.31,.25), vec3(.79,.81,.82), .37 * h + .63 * v) : vec3(.39,.43,.45);
+	vec3 ash = bent ? mix(vec3(.21,.17,.14), vec3(.87,.86,.81), smoothstep(.26,.7,v)) : vec3(.39,.43,.45);
 	ALBEDO = mix(ash, vec3(1.,.42,.14), exp(-4.3*h));
 	ALPHA = (mist*.42 + flare*.36) * (1. - smoothstep(.39,.5,abs(UV.x-.5)));
 }

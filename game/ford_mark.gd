@@ -1,5 +1,8 @@
 extends "res://game/props.gd"
 
+const POST_RADIUS := 0.26
+
+var _valley
 var site: Vector2
 var center: Vector2
 var built := false
@@ -7,6 +10,7 @@ var _fork: Node3D
 var _flint: MeshInstance3D
 
 func setup(m) -> void:
+	_valley = m
 	var bank: float = m.river(m.ford_x) + m.width(m.ford_x)
 	site = m.project(Vector2(m.ford_x, bank + 1.25))
 	var away: Vector2 = m.camps[1].direction_to(m.trail[2])
@@ -24,7 +28,15 @@ func setup(m) -> void:
 	set_built(false)
 	_mist(m)
 
+func _exit_tree() -> void:
+	if built:
+		_valley.unblock(center, POST_RADIUS)
+
 func set_built(value: bool) -> void:
+	if value and not built:
+		_valley.block(center, POST_RADIUS)
+	elif not value and built:
+		_valley.unblock(center, POST_RADIUS)
 	built = value
 	_fork.visible = built
 	_flint.position.y = 1.59 if built else 0.1

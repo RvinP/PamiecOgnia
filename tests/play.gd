@@ -279,6 +279,16 @@ func chop_tree() -> void:
 	game.traveler = game.craft.mark.site
 	key(KEY_C)
 	check(not game.craft.mark.built and not game.craft.bark and game.words.contains("kory"), "A stone without bark stays on the shore")
+	game.traveler = game.m.start
+	for spot in game.camp.branches.keys():
+		walk_to(spot)
+		key(KEY_E)
+	var hearth: Vector2 = game.m.fire + game.m.start.direction_to(game.m.fire).orthogonal() * 1.65
+	walk_to(hearth)
+	key(KEY_C)
+	key(KEY_C)
+	walk_to(game.m.fire.move_toward(game.m.trail[2], 4.5))
+	check(not game.burning and game.craft.read_wind, "Even embers reveal the wind before the fire is fed")
 
 func shelter() -> void:
 	var m = game.m
@@ -337,12 +347,17 @@ func mark_ford() -> void:
 	var craft = game.craft
 	check(not craft.mark.built and not craft.knows_ford and game.m.height_at(craft.mark.center) > 0, "Dry stone, no knowledge on a fresh route")
 	walk_to(craft.mark.site)
+	walk_to(craft.mark.center)
+	key(KEY_C)
+	check(not craft.mark.built and craft.bark == 1 and game.words.contains("cofnąć"), "No sign inside the player")
+	walk_to(craft.mark.site)
 	key(KEY_C)
 	key(KEY_C)
 	check(craft.mark.built and craft.bark == 0 and not craft.knows_ford, "Mark costs one bark, not a lesson yet")
+	check(not game.m.walkable(craft.mark.center) and game.m.walkable(craft.mark.site), "Sign blocks only its footprint")
 	key(KEY_R)
 	key(KEY_R)
-	check(not craft.mark.built and craft.bark == 1 and not craft.returning, "Recover bark only once")
+	check(not craft.mark.built and craft.bark == 1 and not craft.returning and game.m.walkable(craft.mark.center), "Recover bark and free the footprint only once")
 	key(KEY_C)
 
 func journey(value: int, rescue: bool, capture: bool) -> void:

@@ -85,6 +85,9 @@ func _marker(dismantle: bool) -> void:
 		if not bark:
 			game.say("Potrzebuję kory. Zdejmę ją z gałęzi albo ze ściętego pnia.")
 			return
+		if game.traveler.distance_squared_to(mark.center) < 0.75 * 0.75:
+			game.say("Stoję na kamieniu. Muszę się cofnąć o krok.")
+			return
 		bark -= 1
 		mark.set_built(true)
 		game.say("W drodze powrotnej wypatruj jasnego kamienia na korze.")
@@ -92,7 +95,7 @@ func _marker(dismantle: bool) -> void:
 func observe() -> void:
 	var m = game.m
 	var here: Vector2 = game.traveler
-	if not read_wind and wind.stage == 2 and game.burning:
+	if not read_wind and wind.stage == 2:
 		var path: Vector2 = m.fire.move_toward(m.trail[2], 4.5)
 		if here.distance_squared_to(path) < 4.0:
 			read_wind = true
