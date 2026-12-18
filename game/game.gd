@@ -423,7 +423,7 @@ func _process(delta: float) -> void:
 		camera.rotation = Vector3(pitch, yaw, 0)
 		return
 	if mode == Mode.SHIFT or mode == Mode.SUNRISE:
-		transition += dt
+		transition = camp.pod.elapsed(transition + delta) if mode == Mode.SHIFT else transition + dt
 		if mode == Mode.SHIFT:
 			camp.pod.advance(transition)
 			var sit := smoothstep(0.55, 3.8, transition)

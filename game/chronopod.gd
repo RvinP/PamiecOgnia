@@ -6,6 +6,7 @@ const READY := Color("c4ffda")
 const OPEN := 4.5
 
 var _vessel: Node3D = preload("res://game/chronopod.scn").instantiate()
+var _hatch: AudioStreamPlayer = _vessel.get_node(^"Hatch")
 var _steel := ShaderMaterial.new()
 var _glass := ShaderMaterial.new()
 var _lamp := OmniLight3D.new()
@@ -26,7 +27,10 @@ func _ready() -> void:
 	advance(0.0)
 
 func wake() -> void:
-	_vessel.get_node(^"Hatch").play()
+	_hatch.play()
+
+func elapsed(t: float) -> float:
+	return maxf(t, _hatch.get_playback_position())
 
 func advance(t: float) -> void:
 	var drain := smoothstep(1.5,2.35,t)

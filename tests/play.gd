@@ -43,11 +43,9 @@ func arrive() -> void:
 	key(KEY_ENTER)
 	check(game.mode == game.Mode.CAPSULE, "Start from menu")
 	key(KEY_E)
-	for i in 50:
-		if game.mode == game.Mode.WALK:
-			break
-		game._process(0.1)
-	check(game.mode == game.Mode.WALK, "Time jump to valley")
+	for i in 36:
+		game._process(0.125)
+	check(game.mode == game.Mode.WALK, "Hatch opens in 4.5 seconds at 8 FPS")
 
 func walk_to(p: Vector2, margin := 0.34) -> void:
 	game.face(p)
@@ -218,6 +216,16 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 		var forward: Vector2 = game.m.start.direction_to(game.m.fire)
 		check(game.direction().dot(forward) > 0.999, "Hatch faces camp")
 		check(not game.m.walkable(game.m.start - forward) and not game.m.walkable(game.m.start + forward.orthogonal()), "Pod back and sides are solid")
+		Input.action_press("ui_up")
+		for i in 6:
+			game._process(0.1)
+		Input.action_release("ui_up")
+		check(game.traveler.distance_to(game.m.start) > 2.3, "Walk through the open hatch")
+		Input.action_press("ui_down")
+		for i in 6:
+			game._process(0.1)
+		Input.action_release("ui_down")
+		check(game.traveler.distance_to(game.m.start) < 0.01, "Walk back inside")
 	else:
 		arrive()
 	var m = game.m
