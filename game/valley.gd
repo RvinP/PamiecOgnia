@@ -4,6 +4,8 @@ const RIVERS := ["Zakole", "Kamienny jar", "Rozlewisko"]
 const CLANS := ["Żar", "Bród", "Krzemień", "Echo", "Czerwony Ślad", "Ostatni Stół"]
 const WATER := -0.075
 var world_seed: int
+var aramis: bool
+var perch: Vector2
 var shape: int
 var angle: float
 var stretch: Vector2
@@ -19,10 +21,11 @@ var camps: Array[Vector2] = []
 var trail: Array[Vector2] = []
 var blocks: Dictionary = {}
 
-func _init(value: int) -> void:
+func _init(value: int, early := false) -> void:
 	world_seed = value
+	aramis = early
 	var rng := RandomNumberGenerator.new()
-	rng.seed = value
+	rng.seed = value ^ 4400000 if early else value
 	var roll := rng.randf()
 	shape = 0 if roll < 0.5 else (1 if roll < 0.8 else 2)
 	angle = rng.randf_range(-PI, PI)
@@ -41,6 +44,9 @@ func _init(value: int) -> void:
 	trail = [start, fire, project(Vector2(ford_x, 14)), ford, project(Vector2(ford_x, -14)), wound]
 	floor_height = terrain_height(start)
 	var forward := start.direction_to(fire)
+	if aramis:
+		perch = start + forward * 7.0
+		block(perch, 0.35)
 	var right := forward.orthogonal()
 	for sign_x: int in [-1, 1]:
 		var wall := start + right * 1.29 * sign_x
@@ -72,6 +78,10 @@ func edge(point: Vector2) -> float:
 
 func height_at(point: Vector2) -> float:
 	var distance := point.distance_squared_to(start)
+	if aramis and distance < 144.0:
+		if distance <= 64.0:
+			return floor_height
+		return lerpf(floor_height, terrain_height(point), smoothstep(64.0, 144.0, distance))
 	if distance < 5.76:
 		return floor_height
 	var height := terrain_height(point)
@@ -85,7 +95,9 @@ func terrain_height(point: Vector2) -> float:
 		return maxf(channel, -0.26 - smoothstep(1.7, 3.8, absf(q.x - ford_x)) * 2.0)
 	var ground := 1.25 + 0.53 * sin(q.x * 0.21 + phase) + 0.53 * sin(q.y * 0.18 - q.x * 0.066)
 	var rise := smoothstep(38, 63, q.length()) * (4.0 + 1.9 * sin(q.x * 0.41))
-	if shape == 1:
+	if aramis:
+		rise *= 0.38
+	elif shape == 1:
 		rise += 5.0 * smoothstep(13, 30, absf(q.x)) * smoothstep(0, 10, bank)
 	return ground * smoothstep(0, 8, bank) + rise
 

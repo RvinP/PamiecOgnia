@@ -39,13 +39,84 @@ func shot(label: String) -> void:
 	check(image.save_png("res://.ai/"+label+".png") == OK, label)
 	await process_frame
 
-func arrive() -> void:
+func open_hatch() -> void:
 	key(KEY_ENTER)
 	check(game.mode == game.Mode.CAPSULE, "Start from menu")
 	key(KEY_E)
 	for i in 36:
 		game._process(0.125)
-	check(game.mode == game.Mode.WALK, "Hatch opens in 4.5 seconds at 8 FPS")
+	var expected = game.Mode.CONTACT if game.m.aramis else game.Mode.WALK
+	check(game.mode == expected, "Hatch opens in 4.5 seconds at 8 FPS")
+
+func arrive() -> void:
+	open_hatch()
+	if game.m.aramis:
+		first_contact()
+
+func until_action(action: String) -> void:
+	for i in 80:
+		if game.mode != game.Mode.CONTACT or game.lesson.action == action:
+			break
+		game._process(0.1)
+	check(game.mode == game.Mode.CONTACT and game.lesson.action == action, "Expected " + action)
+
+func first_contact() -> void:
+	var value: int = game.m.world_seed
+	var m = game.m
+	check(m.aramis and game.camp.dishes.is_empty() and not is_instance_valid(game.people), "No hunters or camps at Aramis")
+	walk_to(m.start.move_toward(m.perch, 2.8))
+	key(KEY_E)
+	key(KEY_F)
+	swing()
+	until_action("rise")
+	check(absf(game.lesson.actor.position.y - m.floor_height) < 0.01 and not game.wood, "Climb down before engaging, no axe harvest")
+	until_action("coil")
+	key(KEY_ESCAPE)
+	var frozen: float = game.lesson.phase
+	game._process(1.0)
+	check(game.paused and game.lesson.phase == frozen, "Pause freezes attack windup")
+	key(KEY_ESCAPE)
+	Input.action_press("ui_right")
+	for i in 3:
+		game._process(0.1)
+	Input.action_release("ui_right")
+	until_action("recover")
+	check(game.health == 100, "Sidestep evades the committed swipe")
+	swing()
+	check(game.lesson.action == "recover", "Thrust past shoulder must miss")
+	game.face(game.lesson.point)
+	game.pitch = -0.48
+	swing()
+	until_action("flee")
+	for i in 20:
+		if game.mode == game.Mode.CROSSING:
+			break
+		game._process(0.1)
+	check(game.mode == game.Mode.CROSSING, "Repelled attacker flees before crossing")
+	key(KEY_ESCAPE)
+	game._process(1.0)
+	check(game.paused and game.m == m, "Pause stops second jump")
+	key(KEY_ESCAPE)
+	for i in 33:
+		game._process(0.1)
+	check(game.mode == game.Mode.WALK and not game.m.aramis and game.m.world_seed == value, "Arrive in same expedition, Galilee")
+	check(game.traveler == game.m.start and game.armed and game.health == 100 and not game.wood, "Clean arrival at open hatch")
+
+func lose_contact() -> void:
+	open_hatch()
+	var value: int = game.m.world_seed
+	for i in 30:
+		game._process(0.1)
+	check(game.lesson.actor.position.y > game.m.floor_height + 2.0 and game.health == 100, "Attacker waits on branch while player is inside capsule")
+	walk_to(game.m.start.move_toward(game.m.perch, 2.8))
+	until_action("recover")
+	check(game.health == 75, "Failed dodge costs one hit")
+	for i in 160:
+		game._process(0.1)
+	check(game.mode == game.Mode.END and game.health == 0, "Inaction cannot clear tutorial")
+	open_hatch()
+	check(game.m.aramis and game.m.world_seed == value and game.health == 100, "Retry after defeat starts at the same tree")
+	first_contact()
 
 func walk_to(p: Vector2, margin := 0.34) -> void:
 	game.face(p)
@@ -66,6 +137,12 @@ func seeds() -> Array:
 		if not found.has(m.shape):
 			found[m.shape] = n
 		check(m.trail == Valley.new(n).trail, "Different roads on replay")
+		var grove := Valley.new(n, true)
+		var front := grove.start.direction_to(grove.perch)
+		check(not grove.walkable(grove.perch), "Fig trunk must block travel")
+		for lane: float in [-1.4, 0.0, 1.4]:
+			var p := grove.start + 3.0 * front + lane * front.orthogonal()
+			check(grove.walkable(p) and is_equal_approx(grove.height_at(p),grove.floor_height), "Clear sidestep near fig: %d" % n)
 		for i in range(1, m.trail.size()):
 			var a := m.trail[i-1]
 			var b := m.trail[i]
@@ -145,8 +222,13 @@ func chop_tree() -> void:
 			break
 	check(struck, "A person in the path is hit by the falling tree")
 	var point := Vector2(body.position.x, body.position.z)
-	var gap: float = body.position.y-game.m.height_at(point)
-	check(falling and body.sleeping and absf(body.basis.y.y) < 0.5 and gap > 0.0 and gap < 0.5, "Gravity, hinge and ground collision: %s" % body.transform)
+	var shape: CapsuleShape3D = body.get_child(0).shape
+	var span := body.basis.y * (shape.height * 0.5 - shape.radius)
+	var clearance := INF
+	for k in range(-8, 9):
+		var sample := body.position + span * (k / 8.0)
+		clearance = minf(clearance, sample.y - game.m.height_at(Vector2(sample.x, sample.z)) - shape.radius)
+	check(falling and body.sleeping and absf(body.basis.y.y) < 0.5 and absf(clearance) < 0.05, "Gravity, hinge and ground collision: %s" % body.transform)
 	check((point-foot).dot(game.direction()) > 0.5, "Fell away from the cutter")
 	game.traveler = point + game.direction().orthogonal()*1.25
 	check(not game.timber.clear_step(game.traveler,point), "Cannot walk through log")
@@ -216,7 +298,7 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 		check(game.mode == game.Mode.SHIFT and game.traveler == game.m.start, "Still inside while doors slide")
 		for i in 12:
 			game._process(0.1)
-		check(game.mode == game.Mode.WALK, "Arrival after visiting guide and settings")
+		check(game.mode == game.Mode.CONTACT, "Arrival after visiting guide and settings")
 		var forward: Vector2 = game.m.start.direction_to(game.m.fire)
 		check(game.direction().dot(forward) > 0.999, "Hatch faces camp")
 		check(not game.m.walkable(game.m.start - forward) and not game.m.walkable(game.m.start + forward.orthogonal()), "Pod back and sides are solid")
@@ -230,6 +312,7 @@ func journey(value: int, rescue: bool, capture: bool) -> void:
 			game._process(0.1)
 		Input.action_release("ui_down")
 		check(game.traveler.distance_to(game.m.start) < 0.01, "Walk back inside")
+		first_contact()
 	else:
 		arrive()
 	var m = game.m
@@ -314,7 +397,7 @@ func run() -> void:
 	check(game.m.world_seed != previous, "New expedition from title after pause must reroll")
 	game.new_valley(cases[0])
 	game.home()
-	arrive()
+	lose_contact()
 	game.time = game.NIGHT-0.01
 	game._process(0.08)
 	check(game.mode == game.Mode.END and game.outcome.contains("Żar"), "No fire failure")
@@ -324,7 +407,7 @@ func run() -> void:
 	game.wounded(100)
 	check(game.mode == game.Mode.END and game.health == 0, "Death")
 	arrive()
-	check(game.health == 100 and not game.saved and not game.wood, "Clean restart")
+	check(game.health == 100 and not game.m.aramis and not game.saved and not game.wood, "Clean restart in Galilee after death there")
 	await chop_tree()
 	game.queue_free()
 	await game.tree_exited

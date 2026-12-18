@@ -2,7 +2,8 @@ shader_type spatial;
 render_mode cull_disabled;
 
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
-uniform bool birch = false;
+uniform bool aramis = false;
+uniform bool palm = false;
 varying vec3 wood;
 varying vec3 axis;
 
@@ -28,18 +29,20 @@ void fragment() {
 	float ridges = smoothstep(0.22, 0.73, plates.b * 0.68 + grainy.r * 0.32);
 	vec3 timber = mix(vec3(0.118, 0.091, 0.079), vec3(0.332, 0.239, 0.171), split * (0.53 + 0.47 * ridges));
 	float relief = 0.009 * split + 0.006 * ridges;
-	if (birch) {
-		vec2 scale = vec2(0.18, 1.27);
-		float marks = mix(texture(grain, front * scale).g, texture(grain, side * scale).g, weight);
-		float pores = smoothstep(0.68, 0.84, marks + (grainy.r - 0.5) * 0.17);
-		float scar = smoothstep(0.66, 0.8, plates.g * 0.54 + mottle.r * 0.46 + (grainy.b - 0.5) * 0.18);
-		float age = smoothstep(0.19, 1.78, height + (mottle.g - 0.54) * 1.62 + (plates.b - 0.43) * 0.92);
-		float paper = COLOR.r * mix(split * 0.43, 1.0, age) * (1.0 - scar);
-		vec3 peel = mix(vec3(0.46, 0.41, 0.345), vec3(0.725, 0.713, 0.651), mottle.r * 0.54 + plates.b * 0.46);
-		timber = mix(timber * 0.82, peel * (1.0 - 0.69 * pores), paper);
-		relief = mix(relief, 0.011 - 0.0016 * pores + 0.002 * plates.r, paper);
+	if (palm) {
+		float stem = height * 6.7 + 0.21 * mottle.g + 0.06 * grainy.b;
+		float ring = (1.0 - smoothstep(0.03, 0.21, abs(fract(stem) - 0.5))) * (1.0 - smoothstep(0.15, 0.58, fwidth(stem)));
+		timber = mix(vec3(0.283, 0.191, 0.105), vec3(0.503, 0.396, 0.238), ridges);
+		timber *= 1.0 - 0.39 * ring;
+		relief = 0.004 * ridges - 0.011 * ring;
+	} else if (aramis) {
+		float freckle = smoothstep(0.49, 0.77, mottle.r * 0.51 + plates.g * 0.32 + grainy.b * 0.17);
+		vec3 bark = mix(vec3(0.277, 0.226, 0.169), vec3(0.49, 0.445, 0.339), mottle.r * 0.44 + plates.b * 0.56);
+		timber = mix(bark, vec3(0.182, 0.149, 0.108), freckle);
+		relief = relief * 0.31 - freckle * 0.003;
 	} else {
-		timber += vec3(0.134, 0.067, 0.025) * smoothstep(3.0, 11.0, height) * split;
+		timber += vec3(0.087, 0.082, 0.064) * mottle.g;
+		relief += 0.005 * split;
 	}
 	float moss = smoothstep(0.51, 0.8, 0.56 * mottle.g + 0.29 * grainy.r + 0.15 * plates.b) * (1.0 - smoothstep(0.3, 2.4, height));
 	timber = mix(timber, vec3(0.226, 0.254, 0.132), moss);

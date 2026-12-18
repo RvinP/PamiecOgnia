@@ -13,14 +13,16 @@ var m
 
 func setup(map) -> void:
 	m = map
-	var rng := RandomNumberGenerator.new()
-	rng.seed = m.world_seed + 128
 	var dir: Vector2 = m.start.direction_to(m.fire)
-	var side := dir.orthogonal()
 	var yaw := -dir.angle() - PI*0.5
 	pod.position = m.at(m.start)
 	pod.rotation.y = yaw
 	add_child(pod)
+	if m.aramis:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = m.world_seed + 128
+	var side := dir.orthogonal()
 	wood = branch(self, m.at(m.branch))
 	wood.rotation.y = yaw
 	var ashes: Vector3 = m.at(m.fire)

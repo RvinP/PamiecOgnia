@@ -125,9 +125,9 @@ func menu() -> void:
 		var desc := "Obok twojej ktoś zostawił swoją." if game.saved else "Po rannym nie został nawet ślad."
 		if game.paused:
 			heading = "Pauza"
-			desc = game.m.RIVERS[game.m.shape] + "   /   " + str(game.m.world_seed)
+			desc = ("Aramis" if game.m.aramis else game.m.RIVERS[game.m.shape]) + "   /   " + str(game.m.world_seed)
 		elif game.outcome:
-			heading = "Zimny popiół"
+			heading = "Pierwszy kontakt" if game.m.aramis else "Zimny popiół"
 			desc = game.outcome
 		text(heading, Vector2(x-3,top+233), 73, BONE, true)
 		text(desc, Vector2(x,top+289), 18, ASH)
@@ -216,16 +216,24 @@ func _draw() -> void:
 		return
 	var center := size*0.5
 	var bottom := Vector2(center.x,size.y-94)
+	if game.mode == game.Mode.CROSSING:
+		var t: float = game.transition
+		var veil := smoothstep(0.0,0.77,t) * (1.0-smoothstep(1.63,3.15,t))
+		draw_rect(Rect2(Vector2.ZERO,size),Color(0.035,0.031,0.023,veil))
+		text("Galilea",center,43,Color(BONE,veil),true,true)
+		text("ok. 57 000 lat temu",center+Vector2(0,45),20,Color(EMBER,veil),false,true)
+		return
 	if game.mode == game.Mode.SHIFT:
 		var blink := smoothstep(0.0,0.5,game.transition) * (1.0-smoothstep(0.56,1.34,game.transition))
 		draw_rect(Rect2(Vector2.ZERO,size),Color(0.029,0.025,0.018,blink))
 		var caption := smoothstep(0.3,0.6,game.transition) * (1.0-smoothstep(2.15,2.95,game.transition))
-		text("45 000 lat wcześniej",bottom,27,Color(BONE,caption),true,true)
+		var when := "Aramis, Afryka Wschodnia   ·   4,4 mln lat temu" if game.m.aramis else "Galilea   ·   ok. 57 000 lat temu"
+		text(when,bottom,27,Color(BONE,caption),true,true)
 		return
 	if game.mode == game.Mode.SUNRISE:
 		var opacity := clampf(1.34-absf(game.transition-1.19)*1.25, 0.0, 1.0)
 		draw_rect(Rect2(Vector2.ZERO,size),Color(0.029,0.025,0.018,opacity))
-		text("45 000 lat później",center,36,Color(BONE,opacity),true,true)
+		text("57 000 lat później",center,36,Color(BONE,opacity),true,true)
 		return
 	if game.mode == game.Mode.CAPSULE:
 		draw_set_transform(Vector2(0, size.y), -PI * 0.5)
@@ -235,8 +243,13 @@ func _draw() -> void:
 	else:
 		if game.pain > 0:
 			draw_rect(Rect2(Vector2.ZERO,size),Color(0.49,0.055,0.016,game.pain*0.46))
-		guide()
 		draw_circle(center, 2, BONE)
+		if game.mode == game.Mode.CONTACT:
+			text("Aramis    /    4,4 mln lat temu",Vector2(40,52),18)
+			text("Zdrowie  %d" % game.health,Vector2(40,size.y-41),18)
+			text(game.lesson.hint(game.traveler,game.direction()),bottom,21,EMBER,false,true)
+			return
+		guide()
 		var remaining := ceili(game.NIGHT-game.time)
 		text("Zmrok   %d:%02d" % [remaining/60,remaining%60],Vector2(40,52),18)
 		text("Woda  %d/6     Drewno  %d" % [6 if game.supplied else 4, game.wood], Vector2(40,size.y-75),16)

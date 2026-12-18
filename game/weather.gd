@@ -15,7 +15,7 @@ var _ford_y: float
 var _last_dusk := -1.0
 var _grain := CanvasLayer.new()
 var _wind := AudioStreamPlayer.new()
-var _hearth := AudioStreamPlayer3D.new()
+var _hearth: AudioStreamPlayer3D
 var _bird := AudioStreamPlayer3D.new()
 var _steps := AudioStreamPlayer3D.new()
 var _elapsed := 0.0
@@ -23,7 +23,7 @@ var _call_in := 4.0
 var _echo_in := 0.0
 var _travel := 0.0
 var _previous: Vector2
-var _figure := Node3D.new()
+var _figure: Node3D
 var _cloak := StandardMaterial3D.new()
 var _sites: Array[Vector2] = []
 var _site := 0
@@ -36,8 +36,9 @@ func setup(m, camera: Camera3D) -> void:
 	_rng.seed = m.world_seed
 	_previous = m.start
 	_ford_y = m.local(m.ford).y
-	_bearing = (m.fire - m.start).normalized().rotated(0.32)
+	_bearing = m.start.direction_to(m.fire).rotated(-2.01 if m.aramis else 0.32)
 	_sky.shader = preload("res://game/weather_sky.gdshader")
+	_sky.set_shader_parameter("early", m.aramis)
 	_air.background_mode = Environment.BG_SKY
 	_air.sky = Sky.new()
 	_air.sky.sky_material = _sky
@@ -69,14 +70,19 @@ func setup(m, camera: Camera3D) -> void:
 	_grain.add_child(film)
 	film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_forest_sound()
-	_make_figure()
+	if m.aramis:
+		_voice()
+	else:
+		_camp_sounds()
+		_make_figure()
 
 func set_vhs(enabled: bool) -> void:
 	_grain.visible = enabled
 
 func hush(paused: bool) -> void:
 	_wind.stream_paused = paused
-	_hearth.stream_paused = paused
+	if _hearth:
+		_hearth.stream_paused = paused
 	_bird.stream_paused = paused
 	_steps.stream_paused = paused
 
@@ -93,7 +99,7 @@ func advance(dt: float, dusk: float, player: Vector2) -> void:
 func _lighting(dusk: float) -> void:
 	_last_dusk = dusk
 	var night := smoothstep(0.08, 0.92, dusk)
-	var sun := Vector3(_bearing.x, 0.185 - 0.35 * dusk, _bearing.y).normalized()
+	var sun := Vector3(_bearing.x, 0.47 if _map.aramis else 0.185 - 0.35 * dusk, _bearing.y).normalized()
 	var opposite := _bearing.rotated(-2.16)
 	var moon := Vector3(opposite.x, -0.22 + 0.69 * dusk, opposite.y).normalized()
 	_sky.set_shader_parameter("dusk", dusk)
@@ -109,12 +115,21 @@ func _lighting(dusk: float) -> void:
 	_moon.light_energy = 0.63 * smoothstep(0.47, 0.96, dusk)
 	_moon.visible = dusk > 0.47
 	_moon.shadow_enabled = dusk >= 0.53
+	if _map.aramis:
+		_sun.light_color = Color("ffdfaa")
+		_sun.light_energy = 1.46
+		_air.ambient_light_color = Color("dad9c8")
+		_air.ambient_light_energy = 0.64
+		_air.fog_light_color = Color("dab884")
+		_air.fog_density = 0.014
+		return
 	_air.ambient_light_color = Color("c1d1d9").lerp(Color("85a4ba"), night)
 	_air.ambient_light_energy = lerpf(0.55, 0.34, night)
 	_air.fog_light_color = Color("b0b6af").lerp(Color("385369"), night)
 	_air.fog_density = lerpf(0.0105, 0.027, night)
 
 func _make_figure() -> void:
+	_figure = Node3D.new()
 	add_child(_figure)
 	_figure.visible = false
 	_cloak.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -196,6 +211,8 @@ func _listen(dt: float, player: Vector2, north: float) -> void:
 		_bird.pitch_scale = _rng.randf_range(0.84, 1.13) - _last_dusk * 0.24
 		_bird.play()
 		_call_in = _rng.randf_range(12.0, 26.0)
+	if _map.aramis:
+		return
 	_echo_in -= dt
 	if north < 4.0 or player.distance_squared_to(_map.trail[4]) > 225.0:
 		_travel = 0.0
@@ -226,24 +243,6 @@ func _forest_sound() -> void:
 	_wind.volume_db = -15.0
 	add_child(_wind)
 	_wind.play()
-	var fire := PackedFloat32Array()
-	fire.resize(RATE * 5)
-	var pop := 0.0
-	var rumble := 0.0
-	for i in fire.size():
-		if _rng.randf() < 0.0016:
-			pop = _rng.randf_range(0.17,0.87)
-		var sample := _rng.randf_range(-1,1)
-		rumble += (sample - rumble) * 0.042
-		fire[i] = (rumble*0.84 + sample*(0.024 + pop)) * minf(1.0,mini(i,fire.size()-i)/120.0)
-		pop *= 0.989
-	_hearth.stream = _wav(fire,true)
-	_hearth.position = _map.at(_map.fire,0.5)
-	_hearth.volume_db = -12.0
-	_hearth.unit_size = 2.3
-	_hearth.max_distance = 15.0
-	add_child(_hearth)
-	_hearth.play()
 	var call := PackedFloat32Array()
 	call.resize(RATE * 2)
 	var phase := 0.0
@@ -257,6 +256,50 @@ func _forest_sound() -> void:
 	_bird.volume_db = -18.0
 	_bird.unit_size = 5.0
 	add_child(_bird)
+
+func _voice() -> void:
+	var cry := PackedFloat32Array()
+	cry.resize(int(RATE * 0.89))
+	var angle := 0.0
+	var breath := 0.0
+	for i in cry.size():
+		var t := float(i) / RATE
+		var growl := smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.17, 0.28, t))
+		var bark := smoothstep(0.28, 0.32, t) * (1.0 - smoothstep(0.43, 0.89, t))
+		breath += 0.41 * (_rng.randf_range(-1.0, 1.0) - breath)
+		angle += TAU * (102.0 + bark * 80 + 11 * sin(45.0 * t) + 32 * breath) / RATE
+		var rasp := 0.44 * sin(angle) + 0.26 * sin(angle * 2.0) + 0.13 * sin(angle * 4.0)
+		cry[i] = (growl * 0.6 + bark) * (rasp * (0.8 + 0.21 * sin(angle * 0.5)) + breath * 0.55)
+	_steps.stream = _wav(cry)
+	_steps.volume_db = -6
+	_steps.unit_size = 3.0
+	add_child(_steps)
+
+func call_from(at: Vector3, pitch: float) -> void:
+	_steps.position = at
+	_steps.pitch_scale = pitch
+	_steps.play()
+
+func _camp_sounds() -> void:
+	var fire := PackedFloat32Array()
+	fire.resize(RATE * 5)
+	var pop := 0.0
+	var rumble := 0.0
+	for i in fire.size():
+		if _rng.randf() < 0.0016:
+			pop = _rng.randf_range(0.17,0.87)
+		var sample := _rng.randf_range(-1,1)
+		rumble += (sample - rumble) * 0.042
+		fire[i] = (rumble*0.84 + sample*(0.024 + pop)) * minf(1.0,mini(i,fire.size()-i)/120.0)
+		pop *= 0.989
+	_hearth = AudioStreamPlayer3D.new()
+	_hearth.stream = _wav(fire,true)
+	_hearth.position = _map.at(_map.fire,0.5)
+	_hearth.volume_db = -12.0
+	_hearth.unit_size = 2.3
+	_hearth.max_distance = 15.0
+	add_child(_hearth)
+	_hearth.play()
 	var steps := PackedFloat32Array()
 	var step_length := int(RATE * 0.45)
 	steps.resize(int(STEP_TIMES[-1] * RATE) + step_length)

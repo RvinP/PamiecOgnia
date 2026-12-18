@@ -5,6 +5,7 @@ const Valley := preload("res://game/valley.gd")
 const Landscape := preload("res://game/landscape.gd")
 const Human := preload("res://game/human.gd")
 const Clans := preload("res://game/encounters.gd")
+const FirstContact := preload("res://game/first_contact.gd")
 const Weather := preload("res://game/weather.gd")
 const Camp := preload("res://game/camp.gd")
 const Hands := preload("res://game/hands.gd")
@@ -12,7 +13,7 @@ const Overlay := preload("res://game/overlay.gd")
 const NIGHT := 720.0
 const RANGE := 2.45
 
-enum Mode { MENU, CAPSULE, SHIFT, WALK, SUNRISE, END }
+enum Mode { MENU, CAPSULE, SHIFT, CONTACT, CROSSING, WALK, SUNRISE, END }
 var mode := Mode.MENU
 var paused := false
 var vhs := true
@@ -22,6 +23,7 @@ var m: Valley
 var land: Landscape
 var group: Node3D
 var people: Clans
+var lesson: FirstContact
 var camp: Camp
 var sky: Weather
 var camera := Camera3D.new()
@@ -71,15 +73,18 @@ func _ready() -> void:
 	new_valley(randi())
 	home()
 
-func new_valley(value: int) -> void:
+func new_valley(value: int, early := false) -> void:
 	if is_instance_valid(group):
 		group.free()
 	if is_instance_valid(land):
 		land.free()
-	m = Valley.new(value)
+	m = Valley.new(value, early)
 	land = Landscape.new()
 	add_child(land)
 	land.setup(m)
+	if early:
+		reset_night()
+		return
 	m.block(m.fire, 0.49)
 	m.block(m.fire - m.start.direction_to(m.fire).orthogonal()*1.7, 0.71)
 	for i in m.camps.size():
@@ -110,9 +115,7 @@ func reset_night() -> void:
 	pain = 0.0
 	fade = 0.0
 	hands.visible = false
-	timber = Timber.new()
-	group.add_child(timber)
-	timber.setup(m, land)
+	axe = false
 	camera.fov = 77.0
 	health = 100
 	filled = false
@@ -126,6 +129,21 @@ func reset_night() -> void:
 	camp = Camp.new()
 	group.add_child(camp)
 	camp.setup(m)
+	sky = Weather.new()
+	group.add_child(sky)
+	sky.setup(m, camera)
+	sky.set_vhs(vhs)
+	sky.advance(0.0, 0.0, traveler)
+	if m.aramis:
+		lesson = FirstContact.new()
+		group.add_child(lesson)
+		lesson.setup(m)
+		lesson.hit.connect(wounded)
+		lesson.call_out.connect(sky.call_from)
+		return
+	timber = Timber.new()
+	group.add_child(timber)
+	timber.setup(m, land)
 	people = Clans.new()
 	group.add_child(people)
 	people.setup(m, Human)
@@ -141,11 +159,6 @@ func reset_night() -> void:
 	camp.rod(spear, Vector3.DOWN*0.24, Vector3.UP*1.63, 0.029, "a0714a")
 	camp.rod(spear, Vector3.UP*1.61, Vector3.UP*1.91, 0.067, "9f9990", 0.0)
 	spear.visible = false
-	sky = Weather.new()
-	group.add_child(sky)
-	sky.setup(m, camera)
-	sky.set_vhs(vhs)
-	sky.advance(0.0, 0.0, traveler)
 
 func home() -> void:
 	get_tree().paused = false
@@ -175,14 +188,15 @@ func face(point: Vector2) -> void:
 
 func start(fresh: bool) -> void:
 	get_tree().paused = false
-	if fresh:
-		new_valley(randi())
-	elif mode != Mode.MENU:
+	if fresh or mode == Mode.MENU:
+		new_valley(randi() if fresh else m.world_seed, true)
+	else:
 		reset_night()
 	mode = Mode.CAPSULE
 	camera.fov = 63.0
 	sky.advance(0.0, 0.0, traveler)
-	camp.flicker(0.0, false)
+	if not m.aramis:
+		camp.flicker(0.0, false)
 	face(m.fire)
 	paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -203,7 +217,7 @@ func wounded(damage: int) -> void:
 	health = maxi(0, health - damage)
 	pain = 0.55
 	if health == 0:
-		finish("Nie doczekałeś świtu.")
+		finish("Nie zdołałeś odeprzeć ataku." if m.aramis else "Nie doczekałeś świtu.")
 
 func finish(reason: String) -> void:
 	outcome = reason
@@ -245,7 +259,7 @@ func _input(event: InputEvent) -> void:
 	if paused or mode == Mode.MENU or mode == Mode.END:
 		hud.handle(event)
 		return
-	if mode != Mode.CAPSULE and mode != Mode.WALK:
+	if mode != Mode.CAPSULE and mode != Mode.CONTACT and mode != Mode.WALK:
 		return
 	if event is InputEventMouseMotion:
 		var turn: Vector2 = event.screen_relative * (sensitivity * 0.0005)
@@ -256,9 +270,9 @@ func _input(event: InputEvent) -> void:
 			interact()
 		elif key.keycode == KEY_F and mode == Mode.WALK and near(m.fire):
 			dawn()
-	if mode == Mode.WALK and event is InputEventMouseButton and event.pressed:
+	if mode != Mode.CAPSULE and event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT and armed and attack <= 0.0:
-			axe = axe_target() >= 0
+			axe = mode == Mode.WALK and axe_target() >= 0
 			attack = 0.61
 
 func toggle_vhs() -> void:
@@ -383,13 +397,19 @@ func walk(dt: float) -> void:
 	var offset := step * dt * speed
 	if not motion.is_zero_approx():
 		for d in [offset, Vector2(offset.x, 0), Vector2(0, offset.y)]:
-			if d != Vector2.ZERO and m.walkable(traveler + d) and timber.clear_step(traveler, traveler + d):
-				traveler += d
+			var next: Vector2 = traveler + d
+			if d == Vector2.ZERO or not m.walkable(next):
+				continue
+			var clear := lesson.clear_step(next) if m.aramis else timber.clear_step(traveler, next)
+			if clear:
+				traveler = next
 				gait += d.length() * 2.66
 				break
 	if attack > 0.0:
 		if attack > 0.45 and attack - dt <= 0.45:
-			if axe:
+			if m.aramis:
+				lesson.strike(traveler, direction(), pitch)
+			elif axe:
 				var index := axe_target()
 				if index >= 0:
 					say(timber.chop(traveler, index))
@@ -399,9 +419,19 @@ func walk(dt: float) -> void:
 	var bob := sin(gait)
 	camera.position = m.at(traveler, (1.51 if carrying else 1.65) + bob*0.027)
 	camera.rotation = Vector3(pitch, yaw, bob*0.006)
-	hands.tool(axe if attack > 0 else axe_target() >= 0)
+	hands.tool(not m.aramis and (axe if attack > 0 else axe_target() >= 0))
 	hands.sway(bob, maxf(0.0, 1.0-absf(attack - 0.45)*5.5), carrying, armed)
-	people.advance(dt, traveler)
+
+func arrive() -> void:
+	mode = Mode.CONTACT if m.aramis else Mode.WALK
+	time = 0.0
+	transition = 0.0
+	hands.visible = true
+	face(m.fire)
+	pitch = 0.0
+	camera.rotation.x = pitch
+	if not m.aramis:
+		say("Nie znam tych ludzi. Oni już mnie widzą.")
 	update_prompt()
 
 func _physics_process(_dt: float) -> void:
@@ -422,6 +452,17 @@ func _process(delta: float) -> void:
 	if mode == Mode.CAPSULE:
 		camera.rotation = Vector3(pitch, yaw, 0)
 		return
+	if mode == Mode.CROSSING:
+		transition += dt
+		if m.aramis and transition >= 0.85:
+			var elapsed := transition
+			new_valley(m.world_seed)
+			transition = elapsed
+			camp.pod.advance(camp.pod.OPEN)
+			face(m.fire)
+		if transition >= 3.2:
+			arrive()
+		return
 	if mode == Mode.SHIFT or mode == Mode.SUNRISE:
 		transition = camp.pod.elapsed(transition + delta) if mode == Mode.SHIFT else transition + dt
 		if mode == Mode.SHIFT:
@@ -433,14 +474,7 @@ func _process(delta: float) -> void:
 					lerp_angle(yaw, camp.pod.rotation.y, blink), -0.11 * blink * (1.0 - sit))
 			camera.fov = 63.0 + 14.0 * sit
 			if transition >= camp.pod.OPEN:
-				mode = Mode.WALK
-				time = 0.0
-				transition = 0.0
-				hands.visible = true
-				face(m.fire)
-				pitch = 0.0
-				camera.rotation.x = pitch
-				say("Nie znam tych ludzi. Oni już mnie widzą.")
+				arrive()
 		elif transition >= 1.24:
 			camp.second.visible = saved
 			camera.position = camp.fire_screen
@@ -457,6 +491,15 @@ func _process(delta: float) -> void:
 	fade = maxf(0, fade-dt)
 	pain = maxf(0, pain-dt)
 	walk(dt)
+	if mode == Mode.CONTACT:
+		sky.advance(dt, 0.0, traveler)
+		if lesson.advance(dt, traveler):
+			mode = Mode.CROSSING
+			transition = 0.0
+			hands.visible = false
+		return
+	people.advance(dt, traveler)
+	update_prompt()
 	injured.pose("hurt", time)
 	camp.flicker(time, burning)
 	sky.advance(dt, minf(time / NIGHT, 1.0), traveler)
