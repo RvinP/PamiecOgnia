@@ -173,7 +173,8 @@ func _skull() -> void:
 		var hi: Vector4 = PROFILE[section]
 		var r := lo.lerp(hi, inverse_lerp(lo.x, hi.x, y))
 		var lower := smoothstep(0.0, 2.0, y) * (1.0 - smoothstep(4.0, 10.0, y))
-		var width := r.y + jaw * lower - hollow * 0.34 * _bell((y - 6.8) / 1.65)
+		var width := r.y + (jaw * 0.8 - 0.28) * lower - hollow * 0.34 * _bell((y - 6.8) / 1.65)
+		var muzzle := lerpf(0.76, 1.55, smoothstep(5.5, 10.0, y))
 		for d in radial:
 			var x := d.x * width
 			var z := lerpf(r.w, -r.z, 0.5 + 0.5 * d.y)
@@ -186,7 +187,7 @@ func _skull() -> void:
 				var malar := _bell((a - 4.89) / 2.11) * _bell((y - 9.05 - 0.24 * (a - 4.89)) / 1.75)
 				var gaunt := _bell((a - 4.86) / 1.38) * _bell((y - 6.08 - 0.42 * (a - 4.86)) / 1.86)
 				var plane := d.x * d.x * (1.0 - smoothstep(12.6, 17.8, y))
-				p.z -= fade * (1.55 * plane + cheek * malar - hollow * gaunt)
+				p.z -= fade * (muzzle * plane + cheek * malar - hollow * gaunt)
 				p.x += s * fade * (0.38 * malar - hollow * 0.29 * gaunt)
 				p.x += skew * lower
 				color = color.lerp(Color(0.68, 0.31, 0.21, 0), 0.19 * malar)

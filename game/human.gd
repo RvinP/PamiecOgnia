@@ -1,7 +1,8 @@
 extends Node3D
 
 enum { HIP, CHEST, HEAD, LEFT_LEG, LEFT_SHIN, LEFT_FOOT, RIGHT_LEG, RIGHT_SHIN, RIGHT_FOOT,
-	LEFT_ARM, LEFT_ELBOW, LEFT_HAND, RIGHT_ARM, RIGHT_ELBOW, RIGHT_HAND }
+	LEFT_ARM, LEFT_ELBOW, LEFT_HAND, RIGHT_ARM, RIGHT_ELBOW, RIGHT_HAND,
+	KNUCKLES, FINGERS, TIPS, THUMB }
 
 const PIGMENT := [Color("b95428"), Color("ad9465"), Color("d9b789"), Color("ded1b3"), Color("921f13"), Color("7e603a"), Color("b18c52")]
 const MANTLE := [Color("a46532"), Color("997145"), Color("63574b"), Color("232429"), Color("50332a"), Color("322822"), Color("353e3b")]
@@ -10,15 +11,29 @@ const FLINT := Color("636269")
 const BONE := Color("d7bc8c")
 const CORD := Color("513420")
 const HIDE_SHADER := preload("res://game/human_hides.gdshader")
+const UPPER_ARM := 31.0
+const FOREARM := 32.0
+const GRIP := Vector3(-1, -6, 0)
+const PORTRAITS := {4: "res://.ai/portraits/slad.res", 5: "res://.ai/portraits/stol.res"}
 
 static var _guard_meshes: Dictionary[Vector2i, ArrayMesh] = {}
+static var _portraits: Dictionary[int, ArrayMesh] = {}
 
 var _rig := Skeleton3D.new()
 var _offset: float
 var _still := false
+var _armed := false
+var _warning := 0.0
+var _fall_pose: Array[Quaternion] = []
 
 func setup(clan: int, variation: int, equipped := true) -> void:
 	var sculpt := HunterMesh.new()
+	if PORTRAITS.has(clan) and not _portraits.has(clan):
+		var path: String = PORTRAITS[clan]
+		_portraits[clan] = load(path) if ResourceLoader.exists(path) else null
+	var portrait: ArrayMesh = _portraits.get(clan)
+	sculpt.elder = clan == 5 and variation % 2 == 0
+	sculpt.has_portrait = portrait != null
 	sculpt.rng.seed = variation * 1291 + clan * 17 + 239
 	_offset = sculpt.rng.randf_range(0, TAU)
 	add_child(_rig)
@@ -32,14 +47,19 @@ func setup(clan: int, variation: int, equipped := true) -> void:
 		_joint("ankle%d" % side, leg + 1, Vector3(0, -42, 0))
 	for side in [-1, 1]:
 		var arm := _joint("shoulder%d" % side, CHEST, Vector3(22 * side, 40, 0))
-		_joint("elbow%d" % side, arm, Vector3(0, -31, 0))
-		_joint("wrist%d" % side, arm + 1, Vector3(0, -32, 0))
+		_joint("elbow%d" % side, arm, Vector3.DOWN * UPPER_ARM)
+		_joint("wrist%d" % side, arm + 1, Vector3.DOWN * FOREARM)
+	_armed = equipped and clan >= 0
+	if _armed:
+		_joint("knuckles", LEFT_HAND, Vector3(-1.5, -6.5, 0))
+		_joint("middle_digits", KNUCKLES, Vector3(1.81, -2.00, 0))
+		_joint("distal_digits", FINGERS, Vector3(2.48, 0.66, 0))
+		_joint("thumb", LEFT_HAND, Vector3(1.05, -2.46, -2.48))
 	_rig.reset_bone_poses()
 	var figure := MeshInstance3D.new()
-	if equipped and clan >= 0:
+	if _armed:
 		var key := Vector2i(clan, variation)
 		if not _guard_meshes.has(key):
-			sculpt.elder = clan == 5 and variation % 2 == 0
 			_guard_meshes[key] = sculpt.make(_rig, clan, true)
 		figure.mesh = _guard_meshes[key]
 	else:
@@ -47,6 +67,15 @@ func setup(clan: int, variation: int, equipped := true) -> void:
 	figure.skin = _rig.create_skin_from_rest_transforms()
 	figure.skeleton = NodePath("..")
 	_rig.add_child(figure)
+	if portrait:
+		var socket := BoneAttachment3D.new()
+		_rig.add_child(socket)
+		socket.bone_idx = HEAD
+		var head := MeshInstance3D.new()
+		head.mesh = portrait
+		if sculpt.elder:
+			head.scale = Vector3(0.94, 1.05, 0.98)
+		socket.add_child(head)
 	pose("idle", 0.0)
 
 func _joint(label: String, parent: int, pivot: Vector3) -> int:
@@ -56,13 +85,16 @@ func _joint(label: String, parent: int, pivot: Vector3) -> int:
 	_rig.set_bone_rest(index, Transform3D(Basis.IDENTITY, pivot))
 	return index
 
-func _turn(joint: int, pitch: float, yaw: float = 0.0, roll: float = 0.0) -> Quaternion:
-	var rotation_local := Quaternion.from_euler(Vector3(pitch, yaw, roll))
-	_rig.set_bone_pose_rotation(joint, rotation_local)
-	return rotation_local
+func _turn(joint: int, pitch: float, yaw: float = 0.0, roll: float = 0.0) -> void:
+	_rig.set_bone_pose_rotation(joint, Quaternion.from_euler(Vector3(pitch, yaw, roll)))
 
-func pose(action: String, phase: float) -> void:
+func pose(action: String, phase: float, dt := 1.0) -> void:
 	if _still and action == "dead":
+		return
+	if action == "fall" and phase == 0.0:
+		_fall_pose.clear()
+		for joint in range(LEFT_ARM, _rig.get_bone_count()):
+			_fall_pose.append(_rig.get_bone_pose_rotation(joint))
 		return
 	_still = action == "dead"
 	var wounded := action == "hurt"
@@ -72,13 +104,15 @@ func pose(action: String, phase: float) -> void:
 	var t := phase + _offset
 	var run := 1.0 if action == "chase" else 0.0
 	var moving := 1.0 if run > 0.0 or action == "walk" else 0.0
-	var warn := 1.0 if action == "warn" else 0.0
+	_warning = move_toward(_warning, 1.0 if action == "warn" else 0.0, dt * 5.5)
+	var warn := smoothstep(0.0, 1.0, _warning)
 	var ready := 0.0
 	var thrust := 0.0
 	if action == "stab":
-		ready = 1.0 - smoothstep(0.50, 0.88, phase)
+		ready = smoothstep(0.0, 0.16, phase) * (1.0 - smoothstep(0.50, 0.88, phase))
 		thrust = smoothstep(0.19, 0.38, phase) * (1.0 - smoothstep(0.41, 0.71, phase))
 	var windup := ready - thrust
+	warn *= 1.0 - ready
 	var stride := t * (5.8 + 3.9 * run)
 	var swing := sin(stride) * moving
 	var breath := sin(t * (2.1 + run * 1.8)) * (1.0 - down)
@@ -87,11 +121,11 @@ func pose(action: String, phase: float) -> void:
 	var ground_pitch := -PI * 0.5 if wounded else PI * 0.5
 	var collapse := sin(PI * down)
 	var hip_y := 91.0 - moving * (3.0 + run * 4.0) - swing * swing * (3.0 + 2.0 * run) - 6.0 * thrust
-	_rig.set_bone_pose_position(HIP, Vector3(1.7 * cos(stride) * moving, lerpf(hip_y, 14.0, down) - 12.0 * collapse, -9.0 * thrust))
-	var hips := _turn(HIP, ground_pitch * down)
+	_rig.set_bone_pose_position(HIP, Vector3(1.7 * cos(stride) * moving, lerpf(hip_y, 14.0, down) - 12.0 * collapse, -23.0 * thrust))
+	_turn(HIP, ground_pitch * down)
 	var lean := -0.06 - run * 0.24 - moving * 0.06 - warn * 0.07 - thrust * 0.33 + windup * 0.06
-	var twist := -0.08 - 0.14 * swing - windup * 0.48 + thrust * 0.63
-	var chest := _turn(CHEST, lerpf(lean, 0.0, down) + 0.018 * breath - 0.32 * collapse, twist * (1.0 - down) + down * 0.14, 0.032 * swing)
+	var twist := -0.08 - 0.14 * swing - windup * 0.6 - thrust * 0.34
+	_turn(CHEST, lerpf(lean, 0.0, down) + 0.018 * breath - 0.32 * collapse, twist * (1.0 - down) + down * 0.14, 0.032 * swing)
 	_rig.set_bone_pose_position(CHEST, Vector3(0, 9.0 + 0.48 * breath, -0.48 * breath))
 	var scan := sin(t * 0.74) * 0.19 * (1.0 - moving) * (1.0 - warn) * (1.0 - ready)
 	_turn(HEAD, lerpf(-lean * 0.8 - 0.04, 0.10, down) + 0.018 * breath - 0.09 * warn, lerpf(scan - twist * 0.83, -1.12, down), -0.04 + 0.09 * down)
@@ -107,15 +141,70 @@ func pose(action: String, phase: float) -> void:
 		_turn(leg, thigh, 0, side * (0.055 + down * 0.12))
 		_turn(leg + 1, -knee)
 		_turn(leg + 2, lerpf(knee - thigh - 0.022 * lift, -1.05 if wounded else -0.19, down), -0.10 * side)
-	var stop := warn * (0.96 + 0.07 * sin(t * 4.2))
-	_turn(LEFT_ARM, lerpf(0.04 + swing * (0.45 + 0.31 * run) + stop * 1.03 + windup * 0.82 - thrust * 0.5, 0.12, down), -0.15, -0.16 - 0.30 * stop - down * 0.64 - collapse * 0.62)
-	_turn(LEFT_ELBOW, lerpf(0.24 + 0.85 * run + 0.25 * stop + 0.38 * ready, 0.1, down), 0.0, 0.15 + down * 0.31)
-	_turn(LEFT_HAND, stop * 1.43, -1.32 * stop, -0.06)
-	var upper := lerpf(-0.2 - swing * 0.23 + warn * 0.34 - 0.66 * windup + 2.14 * thrust, 0.12, down)
-	var shoulder := _turn(RIGHT_ARM, upper, -0.11, 0.22 + 0.31 * windup + 0.18 * down + collapse * 0.62)
-	var elbow := _turn(RIGHT_ELBOW, lerpf(1.38 + 0.28 * run - 1.17 * thrust, 0.07, down), 0.0, -0.06)
-	var shaft := Quaternion.from_euler(Vector3(lerpf(0.95 - 0.38 * moving - 0.58 * warn - 0.9 * ready + 0.035 * breath, 0.0, down), 0.10 + ready * 0.12 - 0.24 * down, 0))
-	_rig.set_bone_pose_rotation(RIGHT_HAND, (hips * chest * shoulder * elbow).inverse() * shaft)
+	if _armed:
+		var release := maxf(smoothstep(0.0, 0.55, warn), down)
+		_turn(KNUCKLES, 0, 0, -0.69 * release)
+		_turn(FINGERS, 0, 0, -1.11 * release)
+		_turn(TIPS, 0, 0, -1.04 * release)
+		_turn(THUMB, 0.12 * release, 1.48 * release, -0.14 * release)
+		if down == 0.0:
+			_spear_pose(moving, swing, breath, windup, thrust, warn)
+			return
+	_turn(LEFT_ARM, lerpf(0.04 + swing * (0.45 + 0.31 * run), 0.12, down), -0.15, -0.16 - down * 0.64 - collapse * 0.62)
+	_turn(LEFT_ELBOW, lerpf(0.24 + 0.85 * run, 0.1, down), 0.0, 0.15 + down * 0.31)
+	_turn(LEFT_HAND, 0, 0, -0.06)
+	_turn(RIGHT_ARM, lerpf(-0.2 - swing * 0.23, 0.0 if wounded else 0.12, down), -0.11, 0.22 + 0.18 * down + collapse * 0.62)
+	_turn(RIGHT_ELBOW, lerpf(1.38 + 0.28 * run, 0.07, down), 0.0, -0.06)
+	if _armed:
+		var fallen := Quaternion(Vector3.UP, -0.14)
+		var lower := _rig.get_bone_global_pose(RIGHT_ELBOW).basis.get_rotation_quaternion()
+		_rig.set_bone_pose_rotation(RIGHT_HAND, lower.inverse() * fallen)
+		if not _fall_pose.is_empty():
+			var ease := smoothstep(0.0, 0.32, phase)
+			for i in _fall_pose.size():
+				var joint := LEFT_ARM + i
+				_rig.set_bone_pose_rotation(joint, _fall_pose[i].slerp(_rig.get_bone_pose_rotation(joint), ease))
+			if ease >= 1.0:
+				_fall_pose.clear()
+	else:
+		_turn(RIGHT_HAND, -0.12)
+
+func _spear_pose(moving: float, swing: float, breath: float, windup: float, thrust: float, warn: float) -> void:
+	var rear := _rig.get_bone_pose_position(HIP) + Vector3(28, 15 + breath + 1.6 * swing, -15 + 3.0 * swing)
+	rear += Vector3(2, 3, 24) * windup + Vector3(-5, 7, -31) * thrust + Vector3.FORWARD * 6 * warn
+	var pitch := 0.68 - moving * 0.33 + breath * 0.022
+	pitch += (0.18 - pitch) * (windup + warn) + (0.07 - pitch) * thrust
+	var yaw := 0.63 - 0.26 * windup - 0.47 * thrust - 0.46 * warn
+	var axis := Basis.from_euler(Vector3(pitch, yaw, 0)).z
+	var chest := _rig.get_bone_global_pose(CHEST)
+	var span := 44.0 + windup * 7.0 - thrust * 20.0
+	var brace := windup + thrust + warn
+	var elbow := Vector3(1, -1.23 + 0.9 * brace, 0.63 - 0.53 * brace - 0.76 * thrust)
+	_hold(RIGHT_ARM, chest, rear, axis, elbow)
+	_hold(LEFT_ARM, chest, rear - span * axis, axis, Vector3(-1, -0.86, 0.42), warn)
+
+func _hold(arm: int, chest: Transform3D, grip: Vector3, axis: Vector3, pole: Vector3, warn := 0.0) -> void:
+	var start := chest * _rig.get_bone_pose_position(arm)
+	var half := (grip - start) * 0.5
+	var bend := pole.slide(half.normalized()).normalized()
+	var forearm := bend * sqrt(maxf(0, UPPER_ARM * UPPER_ARM - half.length_squared())) - half
+	var up := forearm.slide(axis).normalized()
+	var palm := Basis(up.cross(axis), up, axis)
+	var wrist := grip - palm * Vector3(GRIP.x * pole.x, GRIP.y, 0)
+	if warn > 0.0:
+		var lift := smoothstep(0.18, 1.0, warn)
+		wrist = wrist.lerp(chest.origin + Vector3(-31, 41, -43), lift)
+		palm = palm.slerp(Basis(Vector3.FORWARD, Vector3.DOWN, Vector3.LEFT), lift)
+	var reach := wrist - start
+	var along := reach.normalized()
+	var projection := (reach.length_squared() + UPPER_ARM * UPPER_ARM - FOREARM * FOREARM) / (2.0 * reach.length())
+	var height := sqrt(maxf(0, UPPER_ARM * UPPER_ARM - projection * projection))
+	var elbow := along * projection + pole.slide(along).normalized() * height
+	var upper := Quaternion(Vector3.DOWN, elbow.normalized())
+	var lower := Quaternion(Vector3.DOWN, (reach - elbow).normalized())
+	_rig.set_bone_pose_rotation(arm, chest.basis.get_rotation_quaternion().inverse() * upper)
+	_rig.set_bone_pose_rotation(arm + 1, upper.inverse() * lower)
+	_rig.set_bone_pose_rotation(arm + 2, lower.inverse() * palm.get_rotation_quaternion())
 
 class HunterMesh:
 	var rng := RandomNumberGenerator.new()
@@ -136,6 +225,7 @@ class HunterMesh:
 	var paint: Color
 
 	var elder := false
+	var has_portrait := false
 	var build_width: float
 	var torso: Array
 
@@ -143,7 +233,9 @@ class HunterMesh:
 		rig = skeleton
 		equipped = equipped and clan != -1
 		skin = Color("754937").lerp(Color("ae8062"), rng.randf())
-		if clan >= 4:
+		if has_portrait:
+			skin = Color("231a17").lerp(skin, 0.11)
+		elif clan >= 4:
 			skin = skin.lerp(Color("55463e"), 0.48)
 		hair = Color("191614").lerp(Color("402c20"), rng.randf())
 		pelt = MANTLE[clan].darkened(rng.randf_range(0.0, 0.12))
@@ -151,9 +243,10 @@ class HunterMesh:
 		paint = PIGMENT[clan]
 		build_width = [0.91, 1.08, 0.96, 1.04, 0.94, 1.0, 1.0][clan]
 		_body(clan)
-		_attach(HEAD)
-		preload("res://game/human_head.gd").build(self, clan)
-		preload("res://game/human_hair.gd").build(self, clan)
+		if not has_portrait:
+			_attach(HEAD)
+			preload("res://game/human_head.gd").build(self, clan)
+			preload("res://game/human_hair.gd").build(self, clan)
 		for i in 2:
 			_leg(i, clan)
 			_arm(i, clan, equipped)
@@ -193,20 +286,29 @@ class HunterMesh:
 		tints.append(tint)
 		var cloth := 0.0
 		var share := 0.0
-		var shoulder := 0.0
+		var joint := CHEST
+		var blend := 0.0
 		if bone == HIP:
 			cloth = smoothstep(1.0, 26.0, 93.0 - point.y) * 0.87
 			share = smoothstep(-8.0, 8.0, point.x)
 		elif bone == LEFT_ARM or bone == RIGHT_ARM:
-			shoulder = smoothstep(-9.0, 3.0, point.y - origin.y) * (1.0 - smoothstep(17.0, 27.0, absf(point.x)))
+			var y := point.y - origin.y
+			if y < -25:
+				joint = bone + 1
+				blend = 0.55 * smoothstep(25.0, 34.0, -y)
+			else:
+				blend = smoothstep(-10.0, 4.0, y) * (1.0 - smoothstep(16.0, 28.0, absf(point.x)))
+		elif bone == LEFT_ELBOW or bone == RIGHT_ELBOW:
+			joint = bone - 1
+			blend = 0.52 * smoothstep(-6.0, 3.0, point.y - origin.y)
 		bones.append(bone)
 		bones.append(LEFT_LEG)
 		bones.append(RIGHT_LEG)
-		bones.append(CHEST)
-		weights.append(1.0 - cloth - shoulder)
+		bones.append(joint)
+		weights.append(1.0 - cloth - blend)
 		weights.append(cloth * (1.0 - share))
 		weights.append(cloth * share)
-		weights.append(shoulder)
+		weights.append(blend)
 
 	func _join(start: int, row: int, col: int, sides: int) -> void:
 		var a := start + row * sides + col
@@ -310,13 +412,17 @@ class HunterMesh:
 			section = next
 		var x := sin(a)
 		var z := -cos(a)
-		var ridge := smoothstep(0.01, 0.22, absf(x)) * (1.0 - smoothstep(0.5, 0.97, absf(x)))
-		var pec := smoothstep(23.0, 27.0, y) * (1.0 - smoothstep(31.0, 40.0, y))
-		var belly := smoothstep(1.0, 8.0, y) * (1.0 - smoothstep(20.0, 26.0, y))
-		var relief := ridge * (1.8 * pec + belly * (0.54 + 0.26 * cos(y * 1.08)))
+		var side := absf(x)
+		var ridge := smoothstep(0.03, 0.18, side) * (1.0 - smoothstep(0.52, 0.98, side))
+		var pec := smoothstep(23.0, 26.0, y - 3.0 * side) * (1.0 - smoothstep(31.0, 40.0, y))
+		var belly := smoothstep(0.0, 8.0, y) * (1.0 - smoothstep(20.0, 26.0, y))
+		var relief := ridge * (2.25 * pec + belly * (0.82 + 0.33 * cos(y * 1.08 + x)))
+		var flank := smoothstep(0.44, 0.89, side) * belly
+		relief += flank * (0.68 + 0.32 * sin(y * 1.18 - side * 6.0))
 		if z > 0:
-			relief = ridge * (0.82 + 0.72 * pec)
-		return Vector3(x * (section.y * build_width + lift), y, section.w + z * (section.z + relief + lift))
+			relief = ridge * (0.96 + 1.45 * pec) - 0.47 * (1.0 - smoothstep(0.01, 0.13, side))
+		var collar := 0.72 * exp(-pow(y - 38.1 - 2.8 * side, 2)) * ridge
+		return Vector3(x * (section.y * build_width + lift + 0.46 * flank), y, section.w + z * (section.z + relief + collar + lift))
 
 	func _body(clan: int) -> void:
 		_attach(HIP)
@@ -332,21 +438,22 @@ class HunterMesh:
 		var jacket := clan == -1
 		var wrap := clan == 0 or clan == 2
 		var start := points.size()
-		for row in 28:
-			var y := lerpf(-10.0, 48.5, row / 27.0)
-			for col in 32:
-				var a := TAU * col / 32
+		for row in 56:
+			var y := lerpf(-10.0, 48.5, row / 55.0)
+			for col in 64:
+				var a := TAU * col / 64
 				var crease := sin(7.0 * a + y * 0.15) * 0.35 + sin(1.5 * y + sin(a) * 3.0) * 0.4
 				var shade := 0.14 * (1.0 - smoothstep(1.0, 14.0, y)) + 0.12 * smoothstep(36.0, 46.0, y)
 				var fabric := jacket or (wrap and y < 36.0 + 2.1 * sin(a))
-				var color := pelt.darkened(0.1 - crease * 0.14) if fabric else skin
+				var color := pelt.darkened(0.1 - crease * 0.14) if fabric else skin.darkened(0.06 * crease)
 				var lift := 1.1 + crease if fabric else 0.0
 				_vertex(_chest_point(a, y, lift), Vector3.ZERO, color.darkened(shade), 0.39 if fabric else 0.0)
-		_surface(start, 28, 32, true)
-		_loft(Vector3.ZERO, [Vector4(39, 10, 8, -0.6), Vector4(44, 7.6, 6.8, -1.5), Vector4(49, 6.2, 5.9, -2.7), Vector4(54.5, 6.3, 6, -3.4)], skin.darkened(0.14), 18)
+		_surface(start, 56, 64, true)
+		var neck := skin.darkened(0.39 if has_portrait else 0.14)
+		_loft(Vector3.ZERO, [Vector4(39, 10, 8, -0.6), Vector4(44, 7.6, 6.8, -1.5), Vector4(49, 6.2, 5.9, -2.7), Vector4(54.5, 6.3, 6, -3.4)], neck, 24)
 		for side in [-1, 1]:
 			var s := float(side)
-			_taper(Vector3(2.4 * s, 40, -8.1), Vector3(5.2 * s, 51, -5.3), 0.76, 0.43, skin.darkened(0.11), 8)
+			_taper(Vector3(2.4 * s, 40, -8.1), Vector3(5.2 * s, 51, -5.3), 0.76, 0.43, neck, 8)
 			if not jacket:
 				_sweep([Vector4(0.8 * s, 38, -10.8, 0.15), Vector4(7 * s, 38.8, -10.1, 0.58),
 					Vector4(15 * s, 39.9, -7.3, 0.46), Vector4(21 * s, 40, -3, 0.16)], skin.darkened(0.06), 0, Vector3.UP)
@@ -355,7 +462,7 @@ class HunterMesh:
 				_jacket()
 			0:
 				_sash(1, 1, 6.8, pelt.lightened(0.1), 0.57, true)
-				_sash(-1, -1, 2.6, leather, 0.23)
+				_sash(-1, -1, 2.6, leather, 0.23, true)
 			1:
 				_sash(1, 1, 5.0, pelt, 0.4)
 			2:
@@ -388,6 +495,7 @@ class HunterMesh:
 					edge = sin(7 * a) + rng.randf_range(-1.3, 1.3)
 				var y := lerpf(-length + edge, 9.0, t)
 				var radius := (1.0 - t) * 4.0 + fold + sin(t * PI) * 1.7
+				radius *= 1.0 - smoothstep(-14.0, -5.0, y)
 				var point := Vector3(sin(a) * (18.7 + radius), y, -cos(a) * (12.6 + radius) + 0.5)
 				var shade := 0.1 * fold - 0.23 * t + rng.randf_range(-0.07, 0.07)
 				_vertex(point, Vector3.ZERO, pelt.darkened(-shade), 0.38 if reeds else 0.52)
@@ -408,6 +516,7 @@ class HunterMesh:
 					var y := lerpf(hem, 8.6, t)
 					var fold := 1.1 * sin(u * 18 + t * 1.2) + 0.35 * sin(u * 31)
 					var r := 4.4 * (1.0 - t) + 1.8 * sin(t * PI) + fold + 1.3
+					r = lerpf(r, 0.32, smoothstep(-14.0, -5.0, y))
 					var point := Vector3(sin(a) * (18.7 + r), y, -cos(a) * (12.6 + r) + 0.5)
 					_vertex(point, Vector3.ZERO, pelt.lightened(0.09).darkened(0.12 * t - 0.08 * fold), 0.66)
 			_surface(start, 6, 16, false)
@@ -437,8 +546,8 @@ class HunterMesh:
 					var angle := asin(clampf(x / (18.7 * build_width), -0.9, 0.9))
 					angle = (PI - angle if back else angle) + offset / 17.5
 					var height := 1.45 + crease + (1.24 if strap or over_wrap else 0.0)
-					if strap and top == 1:
-						height += 0.68
+					if strap and (top == 1 or over_wrap):
+						height += 0.9
 					var point := _chest_point(angle, y, height)
 					var color := tint.darkened(-0.19 * crease - 0.12 * pow(edge, 5))
 					if strap and (col == 1 or col == cols - 2):
@@ -637,12 +746,13 @@ class HunterMesh:
 		var tint := pelt if coat else skin.darkened(0.04)
 		var tag := 0.39 if coat else 0.0
 		_attach(arm)
-		_loft(Vector3.ZERO, [Vector4(-34, 3.8, 4.1, 0.3), Vector4(-30, 4.5, 4.9, 0.65),
-			Vector4(-26, 4.8 * bulk, 5.2 * bulk, 0.1), Vector4(-20, 5.4 * bulk, 6.6 * bulk, -0.4),
-			Vector4(-15, 5.7 * bulk, 6.8 * bulk, -0.4), Vector4(-11, 6.1 * bulk, 7.2 * bulk, -0.4),
-			Vector4(-6, 7.2 * bulk, 8.2 * bulk, -0.3), Vector4(-2, 7.45 * bulk, 8.5 * bulk, -0.1),
-			Vector4(1, 6.8 * bulk, 7.4 * bulk, 0), Vector4(2.5, 5.3 * bulk, 5.6 * bulk, 0),
-			Vector4(3.2, 2.1 * bulk, 2.8 * bulk, 0)], tint, 20, tag)
+		_loft(Vector3.ZERO, [Vector4(-34, 3.5, 3.8, 0.65), Vector4(-31, 4.4, 4.9, 0.8),
+			Vector4(-28, 4.5 * bulk, 5.1 * bulk, 0.5), Vector4(-24, 4.9 * bulk, 6.0 * bulk, -0.24),
+			Vector4(-20, 5.6 * bulk, 6.75 * bulk, -0.63), Vector4(-16, 5.75 * bulk, 6.87 * bulk, -0.53),
+			Vector4(-12, 5.66 * bulk, 6.54 * bulk, -0.24), Vector4(-8, 6.76 * bulk, 7.76 * bulk, -0.33),
+			Vector4(-5, 7.23 * bulk, 8.36 * bulk, -0.23), Vector4(-2, 7.46 * bulk, 8.37 * bulk, -0.1),
+			Vector4(1, 6.71 * bulk, 7.34 * bulk, 0), Vector4(2.8, 5.43 * bulk, 5.82 * bulk, 0),
+			Vector4(4.1, 2.1 * bulk, 2.8 * bulk, 0)], tint, 24, tag)
 		if clan == 4 and i == 0:
 			_handprint()
 		elif coat:
@@ -670,8 +780,8 @@ class HunterMesh:
 				_taper(Vector3(0, -23, -5.6), Vector3(0, -23, -5.9), 2.49, 2.46, Color("242f2d"), 16, 0.17)
 				_taper(Vector3(-1, -24.8, -6), Vector3(1, -21.2, -6), 0.43, 0.11, BRASS, 6, 0.94)
 		_attach(arm + 2)
-		if i == 1 and equipped:
-			_grip()
+		if equipped:
+			_grip(2 * i - 1)
 		else:
 			_open_hand(i == 0)
 
@@ -727,22 +837,61 @@ class HunterMesh:
 			thumb.append(Vector4(point.x, point.y, point.z, v.w))
 		_sweep(thumb, skin, 0, frame.z, 1, 8)
 
-	func _grip() -> void:
-		_loft(Vector3(1.1, 0, 0), [Vector4(-8.4, 1.42, 3.7, 0), Vector4(-6.5, 1.87, 4.4, 0),
-			Vector4(-4.6, 2.07, 4.52, 0), Vector4(-2.1, 2.56, 3.98, 0), Vector4(1.7, 2.25, 2.88, 0)], skin, 14)
+	func _hinge(start: int, joint: int, row: int) -> void:
+		var parent := rig.get_bone_parent(joint)
+		for index in range(start + (row - 1) * 12, points.size()):
+			var turn := smoothstep(row - 2, row + 2, floorf((index - start) / 12.0))
+			bones[4 * index] = parent
+			bones[4 * index + 3] = joint
+			weights[4 * index] = 1.0 - turn
+			weights[4 * index + 3] = turn
+
+	func _grip(side: int) -> void:
+		var s := float(side)
+		var radius := 1.53 if side == 1 else 1.34
+		var nail_color := skin.lerp(Color("ad8468"), 0.26)
+		_sweep([Vector4(0, 2.6, 0, 2.75), Vector4(0, 0.3, 0, 3.2),
+			Vector4(0.49 * s, -2.0, -0.17, 3.74), Vector4(1.34 * s, -3.72, -0.15, 4.22),
+			Vector4(1.89 * s, -5.31, 0, 4.24), Vector4(1.72 * s, -6.45, 0, 3.91),
+			Vector4(1.57 * s, -6.89, 0, 3.53)], skin, 0, Vector3.RIGHT, 0.42, 20)
 		for j in 4:
-			var z := -3.1 + 2.06 * j
-			var end := -4.7 - 0.42 * absf(j - 1.3)
-			var r := 1.13 - 0.053 * j
-			_sweep([Vector4(1.56, -6, z, r * 1.13), Vector4(1.17, -7.63, z, r),
-				Vector4(-0.57, -8.62, z, r * 0.93), Vector4(-2.12, -8.37, z, r * 0.98),
-				Vector4(-3.36, -7.32, z, r * 0.89), Vector4(-3.54, -6.1, z, r * 0.82),
-				Vector4(-3.15, end, z, r * 0.53)], skin.darkened(0.025 * j), 0, Vector3.BACK, 0.96, 8)
-			_taper(Vector3(-4.22, -6.39, z), Vector3(-3.9, end - 0.39, z), 0.58, 0.48, skin.lightened(0.19), 7)
-		_sweep([Vector4(-0.55, -1.6, -1.86, 1.77), Vector4(-1.72, -2.44, -3.61, 1.69),
-			Vector4(-3.15, -3.68, -4.11, 1.36), Vector4(-4.24, -4.65, -3.18, 1.19),
-			Vector4(-4.67, -5.45, -1.58, 0.97), Vector4(-4.59, -5.59, -0.85, 0.5)], skin, 0, Vector3.UP, 1, 9)
-		_taper(Vector3(-5.56, -5.16, -2.18), Vector3(-5.44, -5.66, -1.22), 0.58, 0.47, skin.lightened(0.15))
+			var z := -3.08 + 2.07 * j
+			var r := 1.09 - 0.052 * j
+			var shade := skin.darkened(0.026 * j)
+			var start := points.size()
+			var path := []
+			var nail := []
+			var length_scale: float = [0.94, 1.0, 0.965, 0.8][j]
+			for k in 18:
+				var a := (k - 1.35) * 0.245 * length_scale
+				var width := r * (0.97 + 0.052 * cos((k - 2) * 1.57) - 0.12 * k / 17.0)
+				var ring := radius + width - 0.034
+				var x := cos(a) * s
+				var y := -sin(a)
+				var pad := sqrt(maxf(0.025, 1.0 - pow(maxf(0.0, (k - 15.0) / 2.0), 2)))
+				var depth := z + (j - 1.5) * 0.008 * k
+				path.append(Vector4(x * ring - s, y * ring - 6, depth, width * pad))
+				if k >= 12 and k <= 16:
+					var edge := ring + 0.97 * width * pad
+					nail.append(Vector4(x * edge - s, y * edge - 6, depth, r * (0.118 - 0.014 * (k - 14) * (k - 14))))
+			_sweep(path, shade, 0, Vector3.BACK, 1.01, 12)
+			_sweep(nail, nail_color, 0, Vector3.BACK, 4.4, 12)
+			if side == -1:
+				_hinge(start, KNUCKLES, 2)
+				_hinge(start, FINGERS, 6)
+				_hinge(start, TIPS, 10)
+		var base := points.size()
+		_sweep([Vector4(0.06 * s, -0.91, -1.54, 1.43), Vector4(-0.77 * s, -2.21, -2.52, 1.71),
+			Vector4(-1.88 * s, -2.97, -3.69, 1.58), Vector4(-3.06 * s, -3.69, -4.25, 1.39),
+			Vector4(-4.12 * s, -4.56, -4.08, 1.25), Vector4(-(3.46 + radius) * s, -5.26, -3.36, 1.19),
+			Vector4(-(3.76 + radius) * s, -5.89, -2.38, 1.09), Vector4(-(3.71 + radius) * s, -6.32, -1.55, 0.98),
+			Vector4(-(3.57 + radius) * s, -6.59, -1.0, 0.73), Vector4(-(3.46 + radius) * s, -6.65, -0.78, 0.23)],
+			skin, 0, Vector3.UP, 0.94, 12)
+		_sweep([Vector4(-(4.67 + radius) * s, -5.67, -2.74, 0.34), Vector4(-(4.75 + radius) * s, -5.94, -2.15, 0.65),
+			Vector4(-(4.65 + radius) * s, -6.28, -1.53, 0.6), Vector4(-(4.46 + radius) * s, -6.47, -1.2, 0.29)],
+			nail_color, 0, Vector3.RIGHT, 0.175, 12)
+		if side == -1:
+			_hinge(base, THUMB, 2)
 
 	func _flake(base: Vector3, size: float, frame: Basis) -> void:
 		var rings := [Vector4(0, 1.38, 0.68, 0), Vector4(2.6, 3.25, 1.22, 0.2),
@@ -761,15 +910,15 @@ class HunterMesh:
 
 	func _weapon() -> void:
 		_attach(RIGHT_HAND)
-		var grip := Vector3(-1, -6, 0)
-		_taper(grip + Vector3.BACK * 78, grip + Vector3.FORWARD * 108, 1.47, 1.22, Color("885833"), 12, 0.12)
+		var grip := GRIP
+		_taper(grip + Vector3.BACK * 58, grip + Vector3.FORWARD * 128, 1.47, 1.22, Color("885833"), 16, 0.12)
 		_taper(grip + Vector3.BACK * 11, grip + Vector3.FORWARD * 12, 1.54, 1.52, leather.darkened(0.32), 12, 0.15)
-		_taper(grip + Vector3.FORWARD * 96, grip + Vector3.FORWARD * 109, 1.61, 1.72, CORD, 10, 0.14)
+		_taper(grip + Vector3.FORWARD * 116, grip + Vector3.FORWARD * 129, 1.61, 1.72, CORD, 10, 0.14)
 		for j in 3:
-			var at: Vector3 = grip + Vector3.FORWARD * [96, 6, -10][j]
+			var at: Vector3 = grip + Vector3.FORWARD * [116, 6, -10][j]
 			var count := 11 if j == 0 else 4
 			for i in count:
 				var point := at + Vector3.FORWARD * i * 1.13
 				var r := 1.86 if j == 0 else 1.69
 				_taper(point, point + Vector3.FORWARD * 0.91, r, r + 0.03, BONE.darkened(rng.randf_range(0.2, 0.44)), 10, 0.13)
-		_flake(grip + Vector3.FORWARD * 107, 1, Basis(Vector3.RIGHT, -PI * 0.5))
+		_flake(grip + Vector3.FORWARD * 127, 1, Basis(Vector3.RIGHT, -PI * 0.5))

@@ -15,6 +15,65 @@ func _check(condition: bool, scenario: String) -> void:
 		push_error(scenario)
 		failed = true
 
+func _check_spear(actor) -> void:
+	var rig: Skeleton3D = actor.get_child(0)
+	var back := rig.find_bone("wrist1")
+	var front := rig.find_bone("wrist-1")
+	var thumb := rig.find_bone("thumb")
+	var mesh: ArrayMesh = rig.get_child(0).mesh
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var joints: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var lead_origin := rig.get_bone_global_rest(front).origin
+	var rear_origin := rig.get_bone_global_rest(back).origin
+	var left_thumb := Vector3.ZERO
+	var right_thumb := Vector3.ZERO
+	var spearhead := Vector3.ZERO
+	for i in points.size():
+		if joints[4 * i + 3] == thumb and weights[4 * i + 3] > 0.99:
+			var p := points[i] - lead_origin
+			if p.x > left_thumb.x:
+				left_thumb = p
+		if joints[4 * i] == back:
+			var p := points[i] - rear_origin
+			if p.x < right_thumb.x:
+				right_thumb = p
+			if p.z < spearhead.z:
+				spearhead = p
+	_check(right_thumb.x < -5.0 and right_thumb.z < -1.0, "Rear thumb must close over the index finger")
+	var local_tip := rig.get_bone_global_rest(thumb).affine_inverse() * (left_thumb + lead_origin)
+	for action in ["idle", "walk", "chase", "stab"]:
+		for tick in 51:
+			actor.pose(action, tick * 0.02)
+			var rear := rig.get_bone_global_pose(back)
+			var lead := rig.get_bone_global_pose(front)
+			var grip := rear * Vector3(-1, -6, 0)
+			var axis := -rear.basis.z
+			var span := lead * Vector3(1, -6, 0) - grip
+			var tip := rig.get_bone_global_pose(thumb) * local_tip - grip
+			_check(span.dot(axis) > 15 and span.cross(axis).length() < 0.1, action + ": guide hand slipped off the spear")
+			_check(tip.dot(lead.basis.x) > 3 and tip.dot(axis) > span.dot(axis), action + ": thumb inside shaft or beside little finger")
+			for hand in [front, back]:
+				var elbow := rig.get_bone_global_pose(rig.get_bone_parent(hand))
+				var wrist := rig.get_bone_global_pose(hand)
+				_check(elbow.basis.y.dot(wrist.basis.y) > 0.45, action + ": wrist bent back")
+				_check((elbow.origin - grip).cross(axis).length() > 9, action + ": shaft crosses arm")
+			if action == "stab" and is_equal_approx(tick * 0.02, Encounters.IMPACT):
+				var point := (rear * spearhead) * rig.scale.x
+				_check(point.z < -1.85 and absf(point.x) < 0.12 and point.y > 0.9 and point.y < 1.5, "Tip misses target at impact")
+	actor.pose("warn", 0.8)
+	var palm := rig.get_bone_global_pose(front)
+	var released := palm.affine_inverse() * (rig.get_bone_global_pose(thumb) * local_tip)
+	_check(released.z < -5.0 and palm.basis.x.dot(Vector3.FORWARD) > 0.95, "Warning hand did not open")
+	for tick in 19:
+		actor.pose("stab", (tick + 1) * 0.02, 0.02)
+	var hand := rig.get_bone_global_pose(back)
+	var guide := rig.get_bone_global_pose(front)
+	var distance := (guide * Vector3(1, -6, 0) - hand * Vector3(-1, -6, 0)).cross(hand.basis.z).length()
+	_check(distance < 0.1, "Warning hand did not re-grip before impact")
+	actor.pose("idle", 0.0)
+
 func _run() -> void:
 	var human: Script = load("res://game/human.gd")
 	if not human:
@@ -25,6 +84,7 @@ func _run() -> void:
 		var watch := Encounters.new()
 		root.add_child(watch)
 		watch.setup(m, human)
+		_check_spear(watch.guards[4].actor)
 		watch.hit.connect(func(amount: int): damage += amount)
 		watch.notice.connect(func(_text: String): messages += 1)
 		damage = 0

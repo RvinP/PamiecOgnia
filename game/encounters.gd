@@ -143,7 +143,7 @@ func advance(dt: float, player: Vector2) -> void:
 				g.phase += step
 				if g.phase >= 1.2:
 					g.action = "dead"
-			g.actor.pose(g.action, g.phase)
+			g.actor.pose(g.action, g.phase, step)
 		dt -= step
 
 func _update(g: Guard, dt: float, player: Vector2) -> void:

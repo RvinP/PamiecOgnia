@@ -131,7 +131,7 @@ class Sculpt:
 			[9, 20, 24, 25, 30, 32, 30, 29], HIDE, Vector3.BACK, 1.64, 18)
 		for i in 4:
 			var z := -40.0 + 26.0 * i
-			var s := 1.0 - 0.08 * absf(i - 1.0)
+			var s := 1.0 - 0.08 * absf(i - 2.0)
 			var knuckle := 38.0 * s
 			_tube([Vector3(44, 5, z * 0.9), Vector3(32, 23, z), Vector3(22, 32, z),
 					Vector3(8, knuckle, z), Vector3(1, knuckle, z), Vector3(-5, knuckle - 1, z),
@@ -140,18 +140,18 @@ class Sculpt:
 					Vector3(-20, -27, z - 2), Vector3(-14, -29, z - 3)],
 				[16, 17, 15, 16, 14, 15, 14, 15, 12, 13, 12, 12, 9, 1],
 				HIDE.lightened(0.05 * s), Vector3.BACK, 0.95 * s, 14, 0.48)
-		_tube([Vector3(42, -33, 3), Vector3(21, -37, -17), Vector3(0, -38, -35),
-				Vector3(-24, -34, -42), Vector3(-43, -22, -39), Vector3(-52, -7, -31),
-				Vector3(-54, 2, -24), Vector3(-52, 13, -15), Vector3(-48, 23, -8),
-				Vector3(-43, 29, -5), Vector3(-40, 31, -4)],
-			[26, 26, 21, 18, 17, 16, 14, 15, 14, 9, 2], HIDE.lightened(0.09), Vector3.BACK, 1.11, 16)
-		_cord([Vector3(-29, -37, -24), Vector3(-50, -23, -22), Vector3(-61, -8, -15),
-				Vector3(-63, 3, -10), Vector3(-60, 16, -2), Vector3(-52, 28, 4), Vector3(-42, 33, 3)], 1.9, SEAM)
+		_tube([Vector3(42, -33, 15), Vector3(22, -38, 29), Vector3(3, -38, 43),
+				Vector3(-18, -33, 49), Vector3(-36, -22, 46), Vector3(-48, -9, 41),
+				Vector3(-53, 3, 35), Vector3(-53, 15, 28), Vector3(-48, 25, 22),
+				Vector3(-43, 30, 18), Vector3(-39, 31, 16)],
+			[25, 24, 21, 18, 17, 15, 16, 15, 14, 11, 3], HIDE.lightened(0.09), Vector3.BACK, 1.11, 16)
+		_cord([Vector3(-19, -36, 65), Vector3(-40, -22, 63), Vector3(-57, -8, 54),
+				Vector3(-67, 5, 43), Vector3(-65, 17, 36), Vector3(-57, 28, 29), Vector3(-46, 34, 24)], 1.9, SEAM)
 		for i in 5:
-			var y := -16.0 + i * 10
-			var x := -63.0 + 0.023 * (y - 2) * (y - 2)
-			var z := -11.0 + y * 0.56
-			_cord([Vector3(x - 2, y + 1, z - 5), Vector3(x - 1, y + 2, z), Vector3(x + 4, y, z + 3)], 1.1, SINEW, Vector3.UP)
+			var y := -15.0 + i * 10
+			var x := -67.0 + 0.043 * (y - 7) * (y - 7)
+			var z := 47.0 - y * 0.67
+			_cord([Vector3(x - 1, y + 1, z - 4), Vector3(x - 1, y, z), Vector3(x + 4, y, z + 4)], 1.1, SINEW, Vector3.UP)
 		_cord([Vector3(37, 18, 50), Vector3(21, 30, 51), Vector3(2, 33, 51),
 				Vector3(-18, 29, 50), Vector3(-31, 19, 50), Vector3(-36, 7, 49), Vector3(-33, -10, 48)], 1.6, SEAM)
 		var wrist := Vector3(61, -69, 57)
