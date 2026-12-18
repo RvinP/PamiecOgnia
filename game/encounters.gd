@@ -102,9 +102,9 @@ func _clear(a: Vector2, b: Vector2) -> bool:
 			return false
 	return true
 
-func strike(origin: Vector2, direction: Vector2) -> bool:
+func spear_target(origin: Vector2, direction: Vector2, reach := 2.8) -> Guard:
 	var target: Guard
-	var nearest := 2.8 * 2.8
+	var nearest := reach * reach
 	for g in guards:
 		var delta := g.point - origin
 		if g.life <= 0 or delta.length_squared() > nearest:
@@ -112,6 +112,10 @@ func strike(origin: Vector2, direction: Vector2) -> bool:
 		if delta.dot(direction) > 0.0 and absf(delta.cross(direction)) <= 0.46 and _clear(origin, g.point):
 			target = g
 			nearest = delta.length_squared()
+	return target
+
+func strike(origin: Vector2, direction: Vector2) -> bool:
+	var target := spear_target(origin, direction)
 	if not target:
 		return false
 	target.life -= 1

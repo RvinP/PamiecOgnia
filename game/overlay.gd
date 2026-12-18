@@ -50,7 +50,7 @@ func choose() -> void:
 		"Nowa wyprawa": game.start(game.mode != game.Mode.MENU)
 		"Powtórz tę dolinę": game.start(false)
 		"Do menu":
-			game.reset_night()
+			game.new_valley(randi())
 			game.home()
 		"Wyjdź": get_tree().quit()
 
@@ -99,29 +99,36 @@ func guide() -> void:
 	var task := "Wróć do ognia"
 	var here: Vector2 = game.traveler
 	var q: Vector2 = m.local(here)
-	if q.y < m.river(q.x)-1.0 and (game.carrying or game.saved or not game.filled and not game.supplied):
-		aim = m.ford
-		task = "Wróć przez bród"
-	elif game.carrying:
+	if game.carrying:
 		task = "Donieś rannego do ognia"
 	elif not game.burning and not game.wood:
 		aim = m.branch
 		task = "Zbierz gałęzie lub zetnij drzewo"
 	elif not game.burning:
 		task = "Podtrzymaj ogień"
-	elif not game.filled and not game.supplied:
+	elif game.filled:
+		task = "Zanieś wodę do ognia"
+	elif not game.supplied:
 		aim = m.ford
 		task = "Nabierz wody przy brodzie"
-	elif not game.saved and not game.near(m.fire):
-		task = "Sprawdź ślad krwi za brodem"
+	elif not game.saved:
 		aim = game.victim
-		if q.y > -12.0 and m.local(game.victim).y < -12.0:
-			aim = m.ford if q.y > m.river(q.x)+1.4 else m.trail[4]
-	elif game.supplied and game.saved:
+		task = "Opcjonalnie: pomóż rannemu"
+	elif game.near(m.fire):
 		task = "Przeczekaj noc przy ogniu"
-	elif game.supplied:
-		aim = m.ford
-		task = "Za brodem ktoś potrzebuje pomocy"
+	var goal: Vector2 = m.local(aim)
+	var bank: float = m.local(m.ford).y
+	var south := 14.0
+	var north := -14.0
+	if goal.y > bank and q.y < south-0.8 and goal.y > south:
+		aim = m.trail[4] if q.y < north-0.8 else m.trail[2]
+	elif goal.y < bank and q.y > north+0.8 and goal.y < north:
+		aim = m.trail[2] if q.y > south+0.8 else m.trail[4]
+	elif aim == m.ford:
+		if q.y > south+0.8:
+			aim = m.trail[2]
+		elif q.y < north-0.8:
+			aim = m.trail[4]
 	var angle: float = game.direction().angle_to(here.direction_to(aim))
 	var center := Vector2(size.x*0.5, 41)
 	var pointer := Vector2.UP.rotated(angle)
@@ -141,7 +148,7 @@ func _draw() -> void:
 	if game.mode in [game.Mode.SHIFT,game.Mode.SUNRISE]:
 		var opacity := clampf(1.34-absf(game.transition-1.19)*1.25, 0.0, 1.0)
 		draw_rect(Rect2(Vector2.ZERO,size),Color(0.029,0.025,0.018,opacity))
-		text("Przed pierwszym zapisem" if game.mode == game.Mode.SHIFT else "Powrót",center,36,Color(BONE,opacity),true,true)
+		text("45 000 lat wcześniej" if game.mode == game.Mode.SHIFT else "45 000 lat później",center,36,Color(BONE,opacity),true,true)
 		return
 	if game.mode == game.Mode.CAPSULE:
 		text("Kapsuła czasu",bottom-Vector2(0,54), 39, BONE,true,true)

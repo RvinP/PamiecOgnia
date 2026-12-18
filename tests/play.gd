@@ -1,0 +1,260 @@
+extends SceneTree
+
+const Game := preload("res://main.tscn")
+const Valley := preload("res://game/valley.gd")
+var game
+var failures := 0
+var shots := false
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func check(condition: bool, label: String) -> void:
+	if not condition:
+		failures += 1
+		push_error(label)
+
+func key(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	for pressed in [true, false]:
+		e.pressed = pressed
+		root.push_input(e)
+
+func swing() -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	for pressed in [true, false]:
+		e.pressed = pressed
+		root.push_input(e)
+	for i in 7:
+		game._process(0.1)
+
+func shot(label: String) -> void:
+	if not shots:
+		return
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	check(image.save_png("res://.ai/"+label+".png") == OK, label)
+
+func arrive() -> void:
+	key(KEY_ENTER)
+	check(game.mode == game.Mode.CAPSULE, "Start from menu")
+	key(KEY_E)
+	for i in 24:
+		game._process(0.1)
+	check(game.mode == game.Mode.WALK, "Time jump to valley")
+
+func walk_to(p: Vector2, margin := 0.34) -> void:
+	game.face(p)
+	Input.action_press("ui_up")
+	for i in 300:
+		if game.traveler.distance_to(p) < margin:
+			break
+		game._process(0.075)
+	Input.action_release("ui_up")
+	check(game.traveler.distance_to(p) < margin, "Blocked on seed %d: %s to %s" % [game.m.world_seed, game.traveler, p])
+
+func seeds() -> Array:
+	var found := {}
+	var counts := [0,0,0]
+	for n in 360:
+		var m := Valley.new(n)
+		counts[m.shape] += 1
+		if not found.has(m.shape):
+			found[m.shape] = n
+		check(m.trail == Valley.new(n).trail, "Different roads on replay")
+		for i in range(1, m.trail.size()):
+			var a := m.trail[i-1]
+			var b := m.trail[i]
+			for k in 45:
+				check(m.walkable(a.lerp(b,k/44.0)), "No crossing: %d" % n)
+	check(counts[0] > counts[1] and counts[1] > counts[2] and counts[2] > 30, "Valley weights")
+	print("360 deterministic valleys, river profiles: ", counts)
+	return found.values()
+
+func chop_tree() -> void:
+	var index := -1
+	var best := INF
+	var foot: Vector2
+	for i in game.land.trees.size():
+		var tree: Dictionary = game.land.trees[i]
+		var p := Vector2(tree.position.x,tree.position.z)
+		if p.distance_to(game.m.start) >= best:
+			continue
+		var observer: Vector2 = p.move_toward(game.m.start,1.67)
+		if game.m.walkable(observer) and game.timber.target(observer,observer.direction_to(p),-0.36) == i:
+			best = p.distance_to(game.m.start)
+			index = i
+			foot = p
+			game.traveler = observer
+	check(index != -1 and not game.m.walkable(foot), "No solid standing tree")
+	if index == -1:
+		return
+	game.face(foot)
+	game.pitch = -1.32
+	check(game.axe_target() == -1, "Looking at ground should not chop")
+	game.pitch = -0.36
+	var guard = game.people.guards[0]
+	var post: Vector2 = guard.point
+	guard.point = game.traveler.lerp(foot,0.5)
+	check(game.axe_target() == -1, "Spear should reach nearer guard first")
+	guard.point = post
+	var obstruction: Vector2 = game.traveler.lerp(foot,0.5)
+	game.m.block(obstruction,0.16)
+	check(game.axe_target() == -1, "No axe through an intervening rock")
+	game.m.unblock(obstruction,0.16)
+	game._process(0.03)
+	await shot("axe")
+	swing()
+	check(game.wood == 0 and not game.land.trees[index].detached and game.timber.has_cuts(), "First hit must not give wood or fell a tree")
+	for i in 7:
+		if game.land.trees[index].detached:
+			break
+		swing()
+	check(game.land.trees[index].detached and game.m.walkable(foot), "Axe should release trunk")
+	if game.timber.logs.is_empty():
+		check(false, "Missing physical log")
+		return
+	var body: RigidBody3D = game.timber.logs[0]
+	check(not game.timber.nearby(foot), "Cannot collect falling timber")
+	for i in 30:
+		await physics_frame
+	key(KEY_ESCAPE)
+	var frozen := body.transform
+	var clock: float = game.time
+	for i in 6:
+		await physics_frame
+	check(game.paused and is_equal_approx(game.time, clock) and body.transform.is_equal_approx(frozen), "Pause must stop gravity and time")
+	key(KEY_ESCAPE)
+	var falling := false
+	for i in 420:
+		await physics_frame
+		if not falling and body.basis.y.y < 0.74:
+			falling = true
+			await shot("fall")
+		if falling and body.linear_velocity.length_squared() < 0.09 and not body.has_meta("hinge"):
+			break
+	var point := Vector2(body.position.x, body.position.z)
+	check(falling and absf(body.basis.y.y) < 0.5 and body.position.y >= game.m.height_at(point)-1.0, "Gravity, hinge and ground collision: %s" % body.transform)
+	check((point-foot).dot(game.direction()) > 0.5, "Fell away from the cutter")
+	game.traveler = point + game.direction().orthogonal()*1.25
+	check(not game.timber.clear_step(game.traveler,point), "Cannot walk through log")
+	check(game.timber.clear_step(point,game.traveler), "Can get out from underneath log")
+	game.face(point)
+	game.pitch = -0.76
+	game._process(0.03)
+	await shot("wood")
+	key(KEY_E)
+	key(KEY_E)
+	check(game.wood == 1 and game.timber.logs.is_empty(), "One harvest per felled tree")
+	game.traveler = game.m.fire.move_toward(game.m.start,1.8)
+	key(KEY_E)
+	check(game.burning and not game.wood, "Cut wood feeds fire")
+	key(KEY_F)
+	check(game.mode == game.Mode.END and game.outcome.contains("wody"), "No water failure")
+	var value: int = game.m.world_seed
+	arrive()
+	check(game.m.world_seed == value and not game.land.trees[index].detached and not game.m.walkable(foot) and not game.timber.has_cuts(), "Retry restores tree, collision and seed")
+
+func journey(value: int, rescue: bool, capture: bool) -> void:
+	game.new_valley(value)
+	game.home()
+	if capture:
+		await shot("menu")
+	arrive()
+	var m = game.m
+	if capture:
+		await shot("arrival")
+	walk_to(m.branch)
+	key(KEY_E)
+	check(game.wood == 1, "Branches near path")
+	var hearth: Vector2 = m.fire + m.start.direction_to(m.fire).orthogonal()*1.62
+	walk_to(hearth)
+	game.face(m.fire)
+	game.pitch = -0.38
+	key(KEY_E)
+	check(game.burning and not game.wood, "Light the fire")
+	if capture:
+		await shot("fire")
+	walk_to(m.trail[2])
+	game.face(m.ford)
+	if capture:
+		await shot("ford")
+	walk_to(m.ford)
+	key(KEY_E)
+	check(game.filled, "Water from crossing")
+	if rescue:
+		walk_to(m.trail[4])
+		walk_to(m.wound, 1.65)
+		game.pitch = -0.62
+		if capture:
+			await shot("hunter")
+		key(KEY_E)
+		check(not game.armed and game.carrying and game.spear.visible, "Set spear aside")
+		game.face(m.trail[4])
+		key(KEY_E)
+		key(KEY_E)
+		check(game.armed and not game.carrying, "Reclaim spear after putting hunter down")
+		key(KEY_E)
+		check(game.carrying and not game.armed, "Can carry hunter again")
+		walk_to(m.trail[4])
+		walk_to(m.ford)
+	walk_to(m.trail[2])
+	walk_to(hearth)
+	if rescue:
+		key(KEY_E)
+		check(game.saved and not game.carrying, "Handover")
+	key(KEY_E)
+	check(game.supplied and not game.filled, "Fill both pots")
+	if capture:
+		game.time = game.NIGHT*0.91
+		game.face(m.fire)
+		game.pitch = -0.47
+		game._process(0.05)
+		await shot("moonlight")
+	key(KEY_F)
+	for step in 38:
+		game._process(0.1)
+	check(game.mode == game.Mode.END and not game.outcome and game.camp.second.visible == rescue, "Epilogue reflects rescue")
+	if capture:
+		await shot("dawn")
+	print(m.RIVERS[m.shape]," | seed ",value," | rescue ",rescue," | health ",game.health)
+
+func run() -> void:
+	shots = OS.get_cmdline_user_args().has("--shots")
+	var cases := seeds()
+	game = Game.instantiate()
+	root.add_child(game)
+	await process_frame
+	for i in cases.size():
+		await journey(cases[i],i != 1,i == 0)
+	var previous: int = game.m.world_seed
+	key(KEY_DOWN)
+	key(KEY_ENTER)
+	check(game.mode == game.Mode.CAPSULE and game.m.world_seed != previous, "New expedition rerolls terrain")
+	previous = game.m.world_seed
+	key(KEY_ESCAPE)
+	key(KEY_DOWN)
+	key(KEY_DOWN)
+	key(KEY_ENTER)
+	check(game.mode == game.Mode.MENU and not paused, "Back to title from paused capsule")
+	arrive()
+	check(game.m.world_seed != previous, "New expedition from title after pause must reroll")
+	game.new_valley(cases[0])
+	game.home()
+	arrive()
+	game.time = game.NIGHT-0.01
+	game._process(0.08)
+	check(game.mode == game.Mode.END and game.outcome.contains("Żar"), "No fire failure")
+	arrive()
+	key(KEY_V)
+	check(not game.vhs, "VHS switch")
+	game.wounded(100)
+	check(game.mode == game.Mode.END and game.health == 0, "Death")
+	arrive()
+	check(game.health == 100 and not game.saved and not game.wood, "Clean restart")
+	await chop_tree()
+	print("Playthrough failures: ", failures)
+	quit(1 if failures else 0)

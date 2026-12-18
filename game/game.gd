@@ -107,6 +107,7 @@ func reset_night() -> void:
 	attack = 0.0
 	pain = 0.0
 	fade = 0.0
+	hands.visible = false
 	timber = Timber.new()
 	group.add_child(timber)
 	timber.setup(m, land)
@@ -225,7 +226,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if key and key.keycode == KEY_ESCAPE and mode != Mode.MENU:
 		if mode == Mode.END:
-			reset_night()
+			new_valley(randi())
 			home()
 		else:
 			suspend(not paused)
@@ -245,8 +246,16 @@ func _input(event: InputEvent) -> void:
 			dawn()
 	if mode == Mode.WALK and event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT and armed and attack <= 0.0:
-			axe = timber.target(traveler, direction()) >= 0
+			axe = axe_target() >= 0
 			attack = 0.61
+
+func axe_target() -> int:
+	var index := timber.target(traveler, direction(), pitch)
+	if index < 0:
+		return -1
+	var tree: Dictionary = land.trees[index]
+	var distance := traveler.distance_to(Vector2(tree.position.x,tree.position.z))
+	return -1 if people.spear_target(traveler, direction(), distance) else index
 
 func near(p: Vector2) -> bool:
 	return traveler.distance_squared_to(p) < RANGE*RANGE
@@ -357,26 +366,30 @@ func walk(dt: float) -> void:
 	var offset := step * dt * speed
 	if not motion.is_zero_approx():
 		for d in [offset, Vector2(offset.x, 0), Vector2(0, offset.y)]:
-			if d != Vector2.ZERO and m.walkable(traveler + d):
+			if d != Vector2.ZERO and m.walkable(traveler + d) and timber.clear_step(traveler, traveler + d):
 				traveler += d
 				gait += d.length() * 2.66
 				break
 	if attack > 0.0:
 		if attack > 0.45 and attack - dt <= 0.45:
 			if axe:
-				var result := timber.chop(traveler, direction())
-				if result:
-					say(result)
+				var index := axe_target()
+				if index >= 0:
+					say(timber.chop(traveler, index))
 			else:
 				people.strike(traveler, direction())
 		attack -= dt
 	var bob := sin(gait)
 	camera.position = m.at(traveler, (1.51 if carrying else 1.65) + bob*0.027)
 	camera.rotation = Vector3(pitch, yaw, bob*0.006)
-	hands.tool(axe if attack > 0 else timber.target(traveler, direction()) >= 0)
+	hands.tool(axe if attack > 0 else axe_target() >= 0)
 	hands.sway(bob, maxf(0.0, 1.0-absf(attack - 0.45)*5.5), carrying, armed)
 	people.advance(dt, traveler)
 	update_prompt()
+
+func _physics_process(_dt: float) -> void:
+	if mode == Mode.WALK and not paused and timber.hit_by_trunk(traveler):
+		wounded(38)
 
 func _process(delta: float) -> void:
 	hud.queue_redraw()
