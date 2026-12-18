@@ -4,12 +4,14 @@ enum { HIP, CHEST, HEAD, LEFT_LEG, LEFT_SHIN, LEFT_FOOT, RIGHT_LEG, RIGHT_SHIN, 
 	LEFT_ARM, LEFT_ELBOW, LEFT_HAND, RIGHT_ARM, RIGHT_ELBOW, RIGHT_HAND }
 
 const PIGMENT := [Color("b95428"), Color("ad9465"), Color("d9b789"), Color("ded1b3"), Color("921f13"), Color("7e603a"), Color("b18c52")]
-const MANTLE := [Color("a46532"), Color("997145"), Color("63574b"), Color("232429"), Color("84613f"), Color("695741"), Color("353e3b")]
+const MANTLE := [Color("a46532"), Color("997145"), Color("63574b"), Color("232429"), Color("50332a"), Color("322822"), Color("353e3b")]
 const BRASS := Color("bd9554")
 const FLINT := Color("636269")
 const BONE := Color("d7bc8c")
 const CORD := Color("513420")
 const HIDE_SHADER := preload("res://game/human_hides.gdshader")
+
+static var _guard_meshes: Dictionary[Vector2i, ArrayMesh] = {}
 
 var _rig := Skeleton3D.new()
 var _offset: float
@@ -34,7 +36,14 @@ func setup(clan: int, variation: int, equipped := true) -> void:
 		_joint("wrist%d" % side, arm + 1, Vector3(0, -32, 0))
 	_rig.reset_bone_poses()
 	var figure := MeshInstance3D.new()
-	figure.mesh = sculpt.make(_rig, clan, equipped)
+	if equipped and clan >= 0:
+		var key := Vector2i(clan, variation)
+		if not _guard_meshes.has(key):
+			sculpt.elder = clan == 5 and variation % 2 == 0
+			_guard_meshes[key] = sculpt.make(_rig, clan, true)
+		figure.mesh = _guard_meshes[key]
+	else:
+		figure.mesh = sculpt.make(_rig, clan, false)
 	figure.skin = _rig.create_skin_from_rest_transforms()
 	figure.skeleton = NodePath("..")
 	_rig.add_child(figure)
@@ -126,15 +135,16 @@ class HunterMesh:
 	var leather: Color
 	var paint: Color
 
+	var elder := false
 	var build_width: float
 	var torso: Array
 
 	func make(skeleton: Skeleton3D, clan: int, equipped := true) -> ArrayMesh:
 		rig = skeleton
 		equipped = equipped and clan != -1
-		skin = Color("895038").lerp(Color("bd8664"), rng.randf())
-		if clan == 5:
-			skin = skin.lerp(Color("846452"), 0.55)
+		skin = Color("754937").lerp(Color("ae8062"), rng.randf())
+		if clan >= 4:
+			skin = skin.lerp(Color("55463e"), 0.48)
 		hair = Color("191614").lerp(Color("402c20"), rng.randf())
 		pelt = MANTLE[clan].darkened(rng.randf_range(0.0, 0.12))
 		leather = Color("865739").lerp(Color("503327"), rng.randf())
@@ -183,17 +193,20 @@ class HunterMesh:
 		tints.append(tint)
 		var cloth := 0.0
 		var share := 0.0
+		var shoulder := 0.0
 		if bone == HIP:
 			cloth = smoothstep(1.0, 26.0, 93.0 - point.y) * 0.87
 			share = smoothstep(-8.0, 8.0, point.x)
+		elif bone == LEFT_ARM or bone == RIGHT_ARM:
+			shoulder = smoothstep(-9.0, 3.0, point.y - origin.y) * (1.0 - smoothstep(17.0, 27.0, absf(point.x)))
 		bones.append(bone)
 		bones.append(LEFT_LEG)
 		bones.append(RIGHT_LEG)
-		bones.append(0)
-		weights.append(1.0 - cloth)
+		bones.append(CHEST)
+		weights.append(1.0 - cloth - shoulder)
 		weights.append(cloth * (1.0 - share))
 		weights.append(cloth * share)
-		weights.append(0.0)
+		weights.append(shoulder)
 
 	func _join(start: int, row: int, col: int, sides: int) -> void:
 		var a := start + row * sides + col
@@ -314,8 +327,8 @@ class HunterMesh:
 		_attach(CHEST)
 		torso = [Vector4(-10, 18.3, 12, 0), Vector4(0, 16.9, 11.6, 0), Vector4(7, 15.5, 11, 0),
 			Vector4(16, 16.2, 11.9, 0), Vector4(24, 19.8, 12.7, -0.5), Vector4(29, 21, 13.1, -0.7),
-			Vector4(35, 22.2, 12.5, -0.1), Vector4(40, 21.3, 10.1, 0), Vector4(43, 16, 8, 0),
-			Vector4(46, 9.2, 7, -0.9), Vector4(49, 6.7, 6.1, -2)]
+			Vector4(35, 23.4, 12.5, -0.1), Vector4(40, 24.6, 10.1, 0), Vector4(43, 20, 8, 0),
+			Vector4(46, 10.1, 7, -0.9), Vector4(49, 6.7, 6.1, -2)]
 		var jacket := clan == -1
 		var wrap := clan == 0 or clan == 2
 		var start := points.size()
@@ -333,27 +346,28 @@ class HunterMesh:
 		_loft(Vector3.ZERO, [Vector4(39, 10, 8, -0.6), Vector4(44, 7.6, 6.8, -1.5), Vector4(49, 6.2, 5.9, -2.7), Vector4(54.5, 6.3, 6, -3.4)], skin.darkened(0.14), 18)
 		for side in [-1, 1]:
 			var s := float(side)
-			_taper(Vector3(2.4 * s, 40, -8.7), Vector3(5.2 * s, 51, -5.3), 1.15, 0.68, skin.darkened(0.11), 8)
+			_taper(Vector3(2.4 * s, 40, -8.1), Vector3(5.2 * s, 51, -5.3), 0.76, 0.43, skin.darkened(0.11), 8)
 			if not jacket:
-				_sweep([Vector4(0.8 * s, 38, -10.8, 0.15), Vector4(7 * s, 38.8, -10.4, 0.85),
-					Vector4(15 * s, 39.9, -7, 0.68), Vector4(21 * s, 40, -3, 0.16)], skin.darkened(0.06), 0, Vector3.UP)
+				_sweep([Vector4(0.8 * s, 38, -10.8, 0.15), Vector4(7 * s, 38.8, -10.1, 0.58),
+					Vector4(15 * s, 39.9, -7.3, 0.46), Vector4(21 * s, 40, -3, 0.16)], skin.darkened(0.06), 0, Vector3.UP)
 		match clan:
 			-1:
 				_jacket()
 			0:
-				_sash(1, 1, 6.8, pelt.lightened(0.1), 0.57)
+				_sash(1, 1, 6.8, pelt.lightened(0.1), 0.57, true)
 				_sash(-1, -1, 2.6, leather, 0.23)
 			1:
 				_sash(1, 1, 5.0, pelt, 0.4)
 			2:
 				for side in [-1, 1]:
-					_sash(side, -side, 3.8, Color("9c7d5e"), 0.61)
+					_sash(side, -side, 3.8, Color("9c7d5e"), 0.61, true)
 			3:
 				_feathers()
 			4:
 				_sash(1, 1, 3.4, pelt, 0.5)
 			5:
 				_sash(-1, -1, 5.6, pelt, 0.68)
+				_winter_hide()
 		_belt(clan)
 		if not jacket:
 			_necklace(clan)
@@ -398,7 +412,7 @@ class HunterMesh:
 					_vertex(point, Vector3.ZERO, pelt.lightened(0.09).darkened(0.12 * t - 0.08 * fold), 0.66)
 			_surface(start, 6, 16, false)
 
-	func _sash(top: int, bottom: int, half: float, tint: Color, tag: float) -> void:
+	func _sash(top: int, bottom: int, half: float, tint: Color, tag: float, over_wrap := false) -> void:
 		var reed := tag == 0.4
 		var strap := tag < 0.35
 		var cols := 19 if reed else 11
@@ -422,7 +436,7 @@ class HunterMesh:
 						offset += rng.randf_range(-0.66, 0.66) * edge
 					var angle := asin(clampf(x / (18.7 * build_width), -0.9, 0.9))
 					angle = (PI - angle if back else angle) + offset / 17.5
-					var height := 1.45 + crease + (1.24 if strap else 0.0)
+					var height := 1.45 + crease + (1.24 if strap or over_wrap else 0.0)
 					if strap and top == 1:
 						height += 0.68
 					var point := _chest_point(angle, y, height)
@@ -447,6 +461,23 @@ class HunterMesh:
 					if i:
 						_taper(last, point, 0.4, 0.42, CORD, 5, 0.12)
 					last = point
+
+	func _winter_hide() -> void:
+		var side := 1.0 if elder else -1.0
+		var shoulder := Vector3(side * 16.8, 0, 0)
+		_loft(shoulder, [Vector4(33, 12.3, 12.6, 0), Vector4(41, 13.9, 12.5, 0),
+			Vector4(46, 10, 9.4, 0), Vector4(48, 6, 5, 0)], pelt, 26, 0.71)
+		for j in 64:
+			var a := TAU * j / 64
+			var x := sin(a)
+			var z := -cos(a)
+			var y := rng.randf_range(42, 47)
+			var tip := rng.randf_range(24, 35) - 5.0 * z
+			var color := pelt.lerp(leather, rng.randf_range(0.0, 0.26)).darkened(rng.randf_range(-0.15, 0.34))
+			_sweep([Vector4(shoulder.x + x * 7, y, z * 7, 1.2),
+				Vector4(shoulder.x + x * 14, 39, z * 13.7, 2.45),
+				Vector4(shoulder.x + x * 15, 35, z * 14.6, 1.68),
+				Vector4(shoulder.x + x * 16 + z * 2, tip, z * 15 - x, 0.09)], color, 0.73, Vector3(x, 0, z), 0.36, 5)
 
 	func _feathers() -> void:
 		_loft(Vector3.ZERO, [Vector4(29, 23, 15.3, 0), Vector4(36, 27, 16, 0),
@@ -610,8 +641,8 @@ class HunterMesh:
 			Vector4(-26, 4.8 * bulk, 5.2 * bulk, 0.1), Vector4(-20, 5.4 * bulk, 6.6 * bulk, -0.4),
 			Vector4(-15, 5.7 * bulk, 6.8 * bulk, -0.4), Vector4(-11, 6.1 * bulk, 7.2 * bulk, -0.4),
 			Vector4(-6, 7.2 * bulk, 8.2 * bulk, -0.3), Vector4(-2, 7.45 * bulk, 8.5 * bulk, -0.1),
-			Vector4(1, 6.9 * bulk, 7.6 * bulk, 0), Vector4(3.5, 5.3 * bulk, 6.1 * bulk, 0),
-			Vector4(5, 2.1 * bulk, 2.8 * bulk, 0)], tint, 20, tag)
+			Vector4(1, 6.8 * bulk, 7.4 * bulk, 0), Vector4(2.5, 5.3 * bulk, 5.6 * bulk, 0),
+			Vector4(3.2, 2.1 * bulk, 2.8 * bulk, 0)], tint, 20, tag)
 		if clan == 4 and i == 0:
 			_handprint()
 		elif coat:
@@ -708,7 +739,6 @@ class HunterMesh:
 				Vector4(-3.36, -7.32, z, r * 0.89), Vector4(-3.54, -6.1, z, r * 0.82),
 				Vector4(-3.15, end, z, r * 0.53)], skin.darkened(0.025 * j), 0, Vector3.BACK, 0.96, 8)
 			_taper(Vector3(-4.22, -6.39, z), Vector3(-3.9, end - 0.39, z), 0.58, 0.48, skin.lightened(0.19), 7)
-			_taper(Vector3(2.42, -1.9, z * 0.65), Vector3(2.68, -6.6, z), 0.63, 0.49, skin)
 		_sweep([Vector4(-0.55, -1.6, -1.86, 1.77), Vector4(-1.72, -2.44, -3.61, 1.69),
 			Vector4(-3.15, -3.68, -4.11, 1.36), Vector4(-4.24, -4.65, -3.18, 1.19),
 			Vector4(-4.67, -5.45, -1.58, 0.97), Vector4(-4.59, -5.59, -0.85, 0.5)], skin, 0, Vector3.UP, 1, 9)

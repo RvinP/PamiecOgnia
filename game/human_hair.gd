@@ -4,9 +4,9 @@ enum { TRAVELER = -1, ZAR, BROD, KRZEMIEN, ECHO, SLAD, STOL }
 
 const PIGMENT := [Color("433932"), Color("211d1b"), Color("372820"), Color("2b231e"), Color("29201c"), Color("1c191a"), Color("2d231e")]
 const PART := [-0.75, 0.4, 1.6, -0.25, -1.2, -0.65, -3.25]
-const VOLUME := [1.4, 1.85, 1.15, 0.9, 0.24, 0.95, 0.1]
-const WAVE := [0.63, 1.0, 0.72, 0.4, 0.18, 1.1, 0.21]
-const FALL := [5.1, 1.55, 2.0, 3.9, 7.8, 3.2, 5.6]
+const VOLUME := [1.4, 1.85, 1.15, 0.9, 0.42, 2.35, 0.1]
+const WAVE := [0.63, 1.0, 0.72, 0.4, 0.46, 1.88, 0.21]
+const FALL := [5.1, 1.55, 2.0, 3.9, 7.8, -0.85, 5.6]
 const ASH := Color("ada499")
 
 static func build(m, clan: int) -> void:
@@ -41,11 +41,21 @@ static func build(m, clan: int) -> void:
 				Vector3(8.7, 15.6, -5), Vector3(9.3, 9.5, -3.9), Vector3(8.5, 6, -5.3)], 0.67, base.lerp(ASH, 0.18))
 		SLAD:
 			_tied_tail(m, base)
+			_lock(m, [Vector3(1.6, 21, -8.1), Vector3(4.4, 18.9, -9.4), Vector3(5.3, 15, -9.7),
+				Vector3(6.6, 12.6, -8.1), Vector3(6.5, 8.9, -8.4)], 0.51, base, 1.4)
 		STOL:
 			_lock(m, [Vector3(-0.1, 22, -7.5), Vector3(-2.6, 20, -10.4), Vector3(-3.2, 17.2, -10.5),
 				Vector3(-5.3, 15.2, -9.4), Vector3(-6.7, 12.5, -7.6)], 0.68, base)
 			_lock(m, [Vector3(3.8, 21.7, -6.8), Vector3(6.9, 19.2, -8), Vector3(6.7, 16.2, -8.5),
 				Vector3(7.9, 12.6, -7.1), Vector3(7.25, 8.3, -7.7)], 0.46, base)
+			for side in [-1.0, 1.0]:
+				for i in 7:
+					var f: float = m.rng.randf_range(0.0, 2.6)
+					var tint := base.lerp(ASH, 0.31) if m.elder and i % 2 == 0 else base
+					var end: float = m.rng.randf_range(-0.8, 8.15)
+					_lock(m, [Vector3(side * 2, 21.2, -8), Vector3(side * (4.6 + f), 18.6 + f, -10.1),
+						Vector3(side * (5.4 + f), 14.1 + f, -10.9 + f), Vector3(side * (7.4 + f), 11.6, -8.1),
+						Vector3(side * (6.2 + f), 8.8, -9.2), Vector3(side * (7.6 + f), end, -7.1)], 0.21 + 0.14 * f, tint, 1.57)
 
 static func _sweep(m, clan: int, side: float, base: Color) -> void:
 	var rng: RandomNumberGenerator = m.rng

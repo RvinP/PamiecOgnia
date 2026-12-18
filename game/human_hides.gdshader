@@ -63,10 +63,10 @@ void fragment() {
 			float crease = max(-fold.x, 0.0);
 			float pit = max(-pores.x, 0.0);
 			slope = fold.yz * (0.016 + 0.085 * crease) + pores.yz * (0.008 + 0.042 * pit);
-			tint *= 1.0 + vec3(0.13, 0.025, -0.10) * tone.x - 0.13 * crease - 0.08 * pit;
-			roughness = 0.51 - 0.22 * tone.x + 0.19 * crease + 0.22 * pit;
-			SPECULAR = 0.39 + 0.10 * tone.x;
-			RIM = 0.13;
+			tint *= 1.0 + vec3(0.26, 0.12, 0.07) * tone.x - 0.26 * crease - 0.16 * pit;
+			roughness = 0.62 - 0.21 * tone.x + 0.18 * crease + 0.18 * pit;
+			SPECULAR = 0.27 + 0.08 * tone.x;
+			RIM = 0.055;
 		} else if (tag < 0.805) {
 			float nap = smoothstep(0.345, 0.74, tag);
 			vec3 wear = grain_and_slope(uv, mix(vec2(1.6, 1.1), vec2(1.45, 0.32), nap), footprint);
@@ -86,8 +86,8 @@ void fragment() {
 			tint *= 1.0 + 0.26 * lock.x + 0.31 * strand.x;
 			tint += vec3(0.067, 0.055, 0.039) * fleck;
 			roughness = 0.46 - 0.17 * lock.x - 0.11 * strand.x - 0.05 * fleck + 0.08 * sheen;
-			SPECULAR = 0.38 + 0.14 * sheen + 0.09 * fleck;
-			RIM = 0.12 + 0.15 * sheen;
+			SPECULAR = 0.24 + 0.1 * sheen + 0.075 * fleck;
+			RIM = 0.065 + 0.08 * sheen;
 		}
 		slope += tone.yz * dot(drift, slope);
 		vec3 grad = across * slope.x + along * slope.y;
