@@ -369,12 +369,12 @@ class Sculpt extends "res://game/human.gd".HunterMesh:
 			Vector4(-1.8, 2.69, 2.62, -2.35), Vector4(0.2, 2.84, 3.17, -1.9),
 			Vector4(2.8, 3.09, 2.7, -2.15), Vector4(5.9, 3.7, 2.21, -2.77),
 			Vector4(8.65, 3.55, 1.84, -3.15), Vector4(10.33, 2.6, 1.34, -3.45)], HIDE, 20, 0, Basis(Vector3.RIGHT, -PI * 0.5))
-		_pair(id + 2)
+		_pair(id + (HALLUX - FOOT))
 		_sweep([Vector4(-1.61 * s, -2.97, -5, 1.48), Vector4(-3.48 * s, -3.22, -6.91, 1.64),
 			Vector4(-5.26 * s, -3.64, -8.97, 1.32), Vector4(-6.48 * s, -3.77, -11.2, 1.21),
 			Vector4(-6.72 * s, -3.81, -12.56, 1.2), Vector4(-6.69 * s, -3.92, -13.1, 0.54)], HIDE, 0, Vector3.UP, 0.91, 12)
 		_sweep([Vector4(-6.33 * s, -2.73, -11.23, 0.33), Vector4(-6.6 * s, -2.69, -11.97, 0.75), Vector4(-6.7 * s, -2.94, -12.9, 0.53)], NAIL, 0, Vector3.UP, 0.23, 10)
-		_pair(id + 1)
+		_pair(id + (TOES - FOOT))
 		for j in 4:
 			var x := (j * 1.62 - 1.88) * s
 			var z := -16.7 + 0.32 * j * j

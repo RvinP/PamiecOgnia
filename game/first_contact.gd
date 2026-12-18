@@ -5,6 +5,7 @@ signal call_out(at: Vector3, pitch: float)
 
 const Valley := preload("res://game/valley.gd")
 const STRIKE := 0.48
+const CLEARANCE_SQUARED := 0.58
 var actor := preload("res://game/ramidus.gd").new()
 var valley: Valley
 var forward: Vector2
@@ -33,7 +34,10 @@ func _begin(next: String) -> void:
 
 func clear_step(next: Vector2) -> bool:
 	var offset := next - valley.start
-	return offset.dot(forward) <= 4.65 and absf(offset.cross(forward)) <= 2.45 and next.distance_squared_to(point) > 0.58
+	return offset.dot(forward) <= 4.65 and absf(offset.cross(forward)) <= 2.45 and next.distance_squared_to(point) > CLEARANCE_SQUARED
+
+func _outside(player: Vector2) -> bool:
+	return (player - valley.start).dot(forward) >= 1.8
 
 func hint(player: Vector2, look: Vector2) -> String:
 	if action == "flee" or action == "recoil":
@@ -41,7 +45,7 @@ func hint(player: Vector2, look: Vector2) -> String:
 	var delta := point - player
 	if delta.dot(look) < delta.length() * 0.56:
 		return "Obróć się w " + ("prawo" if look.cross(delta) > 0.0 else "lewo")
-	if (player - valley.start).dot(forward) < 1.8:
+	if not _outside(player):
 		return "W    Wyjdź z kapsuły"
 	match action:
 		"perch", "climb": return "Spójrz na gałąź przed sobą."
@@ -52,7 +56,7 @@ func hint(player: Vector2, look: Vector2) -> String:
 	return "Wyceluj w tułów    ·    LPM    Odeprzyj atak"
 
 func strike(player: Vector2, look: Vector2, pitch: float) -> void:
-	if action != "swipe" and action != "recover":
+	if not _outside(player) or (action != "swipe" and action != "recover"):
 		return
 	var delta := point - player
 	if delta.length_squared() > 2.8 * 2.8 or delta.dot(look) <= 0.0 or absf(delta.cross(look)) > 0.49:
@@ -64,6 +68,9 @@ func strike(player: Vector2, look: Vector2, pitch: float) -> void:
 	call_out.emit(actor.position + Vector3.UP, 1.47)
 
 func advance(dt: float, player: Vector2) -> bool:
+	var outside := _outside(player)
+	if not outside and (action == "coil" or action == "swipe" or action == "recover"):
+		_begin("run")
 	var previous := phase
 	phase += dt
 	var height := 0.0
@@ -72,7 +79,7 @@ func advance(dt: float, player: Vector2) -> bool:
 	match action:
 		"perch":
 			height = 2.4
-			if (player - valley.start).dot(forward) >= 1.8:
+			if outside:
 				_begin("climb")
 				call_out.emit(actor.position, 0.83)
 		"climb":
@@ -90,15 +97,18 @@ func advance(dt: float, player: Vector2) -> bool:
 				_begin("run")
 		"run":
 			facing = point.direction_to(player)
-			var gap := point.distance_to(player)
-			var stride := clampf(gap - 1.95, 0.0, 3.1 * dt)
-			point += facing * stride
-			point += forward * maxf(0.0, 1.97 - (point - valley.start).dot(forward))
-			if gap <= 1.96 or (point - valley.start).dot(forward) <= 2.3:
-				target = point + facing * maxf(0.0, point.distance_to(player) - 1.02)
-				target += forward * maxf(0.0, 1.97 - (target - valley.start).dot(forward))
-				_begin("coil")
-				call_out.emit(actor.position + Vector3.UP, 1.0)
+			if not outside:
+				var retreat := maxf(0.0, 4.1 - (point - valley.start).dot(forward))
+				point += forward * minf(retreat, 3.1 * dt)
+				pose = "run" if retreat > 0 else "idle"
+				t = -phase
+			else:
+				var gap := point.distance_to(player)
+				point += facing * clampf(gap - 1.95, 0.0, 3.1 * dt)
+				if gap <= 1.96:
+					target = point + facing * maxf(0.0, gap - 1.02)
+					_begin("coil")
+					call_out.emit(actor.position + Vector3.UP, 1.0)
 		"coil":
 			t = minf(1.0, phase / 0.93)
 			if t >= 1.0:
@@ -106,7 +116,7 @@ func advance(dt: float, player: Vector2) -> bool:
 		"swipe":
 			t = minf(1.0, phase / 0.8)
 			var next := point.move_toward(target, dt * 2.55)
-			if next.distance_squared_to(player) > 0.48:
+			if next.distance_squared_to(player) > CLEARANCE_SQUARED:
 				point = next
 			if previous < STRIKE and phase >= STRIKE:
 				var delta := player - point

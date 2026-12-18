@@ -108,9 +108,30 @@ func lose_contact() -> void:
 	for i in 30:
 		game._process(0.1)
 	check(game.lesson.actor.position.y > game.m.floor_height + 2.0 and game.health == 100, "Attacker waits on branch while player is inside capsule")
-	walk_to(game.m.start.move_toward(game.m.perch, 2.8))
-	until_action("recover")
+	var clearing: Vector2 = game.m.start.move_toward(game.m.perch, 2.8)
+	walk_to(clearing)
+	until_action("coil")
+	walk_to(game.m.start)
+	game.face(game.lesson.point)
+	game.pitch = -0.36
+	for i in 5:
+		swing()
+	check(game.health == 100 and game.lesson.point.distance_to(game.traveler) > 2.8, "Retreat breaks combat and clears the hatch")
+	walk_to(clearing)
+	until_action("coil")
+	game.face(game.lesson.point)
+	Input.action_press("ui_up")
+	for i in 10:
+		game._process(1.0 / 120)
+	Input.action_release("ui_up")
+	for i in 220:
+		game._process(1.0 / 120)
 	check(game.health == 75, "Failed dodge costs one hit")
+	var before: Vector2 = game.traveler
+	Input.action_press("ui_down")
+	game._process(1.0 / 120)
+	Input.action_release("ui_down")
+	check(game.traveler.distance_to(game.lesson.point) > before.distance_to(game.lesson.point), "Close lunge allows an immediate step back at 120 FPS")
 	for i in 160:
 		game._process(0.1)
 	check(game.mode == game.Mode.END and game.health == 0, "Inaction cannot clear tutorial")
@@ -411,8 +432,8 @@ func run() -> void:
 	await chop_tree()
 	game.queue_free()
 	await game.tree_exited
-	var next_mix := Time.get_ticks_usec() + ceili(AudioServer.get_time_to_next_mix() * 1000000)
-	while Time.get_ticks_usec() <= next_mix:
+	var teardown := Time.get_ticks_usec()
+	while Time.get_ticks_usec() - teardown <= ceili(AudioServer.get_time_since_last_mix() * 1000000):
 		await process_frame
 	await process_frame
 	print("Playthrough failures: ", failures)
